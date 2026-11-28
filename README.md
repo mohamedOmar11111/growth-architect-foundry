@@ -126,7 +126,7 @@ chats, so download the workspace zip at the end and re-upload it next time.
 | Cursor, others | via `AGENTS.md` | not yet | yes (code gate) | not tested |
 | ChatGPT (Custom GPT) | n/a | engine verified offline; GPT itself not testable from here | n/a (no network) | `tests/test_chatgpt_pack.py` |
 
-L2 is enforced by Foundry itself (a typed approval on a real terminal), so it holds in any agent.
+L2 is enforced by Foundry itself (a typed approval on a real terminal), so it applies in any agent. It stops accidents and agents without a terminal; an agent that attaches a pseudo-terminal can answer the prompt, so see [SECURITY.md](./SECURITY.md).
 L1 means a model actually ran `foundry` end to end. One manual run is evidence, not a guarantee: results vary
 by model, and no CI job exercises L1. With a read-only sandbox, Codex correctly reported that it could not
 save reports instead of inventing a score.
@@ -204,7 +204,7 @@ python scripts/smoke_test.py
 - Runs the main command groups against the demo tenant (about a dozen verbs)
 - Pins the calculator's money math to hand-computed values
 
-12 checks, pass/fail per check, final tally. CI runs on Windows, Linux and macOS ([workflow badge](https://github.com/mohamedOmar11111/growth-architect-foundry/actions/workflows/kernel-guard.yml)).
+12 checks, pass/fail per check, final tally. CI runs on Windows, Linux and macOS ([Matrix workflow](https://github.com/mohamedOmar11111/growth-architect-foundry/actions/workflows/matrix.yml)).
 
 ---
 
