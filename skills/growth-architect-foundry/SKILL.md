@@ -1,7 +1,7 @@
 ---
 name: growth-architect-foundry
 description: >
-  Multi-tenant agency growth engine with 31 deterministic commands.
+  Multi-tenant agency growth engine with 31 commands (the audit, report and calculator ones deterministic).
   Use for ANY advertising, growth, campaign, content, lead, or client-reporting task.
   Triggers: foundry, audit, diagnose, report, campaign, content, tracking,
   leads, creative, competitive, season, forecast, tenants, calc,
@@ -18,7 +18,9 @@ metadata:
 # Growth Architect Foundry
 
 The multi-agent growth kernel for agencies who don't want to build one from scratch.
-31 deterministic commands. Multi-tenant. Maker/checker safety. Arabic-first.
+31 commands. The audit, report and calculator commands are deterministic Python: same input, same output.
+The only LLM call is the optional creative-brief loop / `agent_shim.py`, and only if you set an API key.
+Multi-tenant. Maker/checker safety. Arabic and English reports.
 
 ## Step 0 — Intake (ask once, then work)
 

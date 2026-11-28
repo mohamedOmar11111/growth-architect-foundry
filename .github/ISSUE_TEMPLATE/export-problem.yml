@@ -1,0 +1,41 @@
+name: Export problem
+description: An Ads Manager export did not import or audit correctly.
+title: "[export] "
+labels: ["export"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Meta, Google, TikTok, Snapchat, Other]
+    validations:
+      required: true
+  - type: input
+    id: ui_language
+    attributes:
+      label: Ads Manager UI language
+      placeholder: "e.g. Arabic, English"
+    validations:
+      required: true
+  - type: textarea
+    id: what_went_wrong
+    attributes:
+      label: What went wrong
+      description: The command you ran, what you expected, and what happened (warnings, errors, wrong numbers).
+    validations:
+      required: true
+  - type: textarea
+    id: csv
+    attributes:
+      label: Anonymised CSV (optional)
+      description: |
+        **Strip or replace campaign names and any client identifiers first; issues are public.**
+        Paste a few rows, including the header line.
+      render: text
+  - type: checkboxes
+    id: removed_names
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed client names
+          required: true

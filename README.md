@@ -14,7 +14,9 @@ Free and open source (MIT). For agencies and media buyers who run other people's
 ## Try it in 10 minutes, no ad-account login
 
 1. Export your campaigns from Meta Ads Manager or Google Ads as CSV (any language, any currency).
-2. Run three commands (Python 3.10+, standard library only for this path):
+2. Run these commands (Python 3.10+). Windows: if `python` is not found, use `py`. Files land in the current
+   folder, or set `FOUNDRY_WORKSPACE` to choose another. This path (init, import, audit, report) uses only the
+   Python standard library. PyYAML and python-dotenv are used if installed, but are not required.
 
 ```
 python foundry.py setup init --client Example
@@ -28,15 +30,20 @@ behind it, the biggest waste, and a client-ready readout plus a short WhatsApp v
 fewer than 10 results is marked "Too early" instead of guessed. Missing columns produce a warning, never a
 silent zero.
 
+**Where to get your export:** Meta Ads Manager, Reports, Export table data (CSV). Google Ads, Download, .csv.
+TikTok Ads Manager, Export. Any language, any currency.
+
 See the real output on a made-up export in [examples/](examples/): the audit, the Arabic client report and both WhatsApp versions.
 
 **What is proven and what is not (read this before you trust it):**
 
 | Proven | Not yet proven |
 |---|---|
-| CSV audit on a real Meta ad-set export, plus 160+ automated tests on Windows, Linux and macOS | Google Ads CSV exports and Arabic-language Ads Manager exports on a real account |
+| CSV audit on a real Meta ad-set export, plus 230+ automated tests; CI runs on Windows, Linux and macOS | Google Ads CSV exports and Arabic-language Ads Manager exports on a real account |
 | One live Meta budget change on a real account: wrong key refused, right key applied, 50% jump blocked | `live pause` and every Google Ads write on a real account |
 | Read-only Meta pull | Anyone outside this project using it. If you try it, tell me what broke: open an issue |
+
+Arabic-language Ads Manager exports are not yet tested on a real account.
 
 Foundry never touches a live account unless a person types the campaign key at a real terminal (see
 [Live ad-account safety](#live-ad-account-safety) below).
@@ -62,8 +69,9 @@ client data):
 /foundry:report Acme_Store ar # client-ready readout (ar or en)
 ```
 
-Requirements: Python 3.10+ and `pip install -r requirements.txt` (Google Ads SDK
-is optional). Or just talk to Claude: "audit my account" / "راجع حسابي".
+Requirements: Python 3.10+. Audit, import, report and economics need nothing else. `live` commands
+need `requests` (Meta) and the optional `google-ads` SDK (Google); the loops and `agent_shim.py` need
+`requests` and `python-dotenv`. `pip install -r requirements.txt` installs all of them. Or just talk to Claude: "audit my account" / "راجع حسابي".
 
 Slash commands: `/foundry:init`, `import`, `doctor`, `audit`, `diagnose`, `report`, `live`.
 
@@ -73,7 +81,7 @@ Slash commands: `/foundry:init`, `import`, `doctor`, `audit`, `diagnose`, `repor
 </p>
 The full 31-command surface is available through the skill.
 
-### Works with any coding agent
+### Works with agents that read Agent Skills or AGENTS.md (tested: Claude Code, OpenCode, Codex)
 
 One Agent Skill (`skills/growth-architect-foundry/`) plus one `AGENTS.md` cover every agent that
 follows those conventions.
@@ -104,7 +112,7 @@ python scripts/build_chatgpt_pack.py     # writes dist/foundry-chatgpt/ and dist
 ```
 
 Follow `dist/foundry-chatgpt/SETUP.md` (paste `GPT_INSTRUCTIONS.md`, enable Code Interpreter, upload the
-engine zip and `knowledge/*`). The engine needs only the Python standard library. The sandbox resets between
+engine zip and `knowledge/*`). The audit, report and calculator commands need only the Python standard library. The sandbox resets between
 chats, so download the workspace zip at the end and re-upload it next time.
 
 **Support status** (what is actually tested, not just claimed):
@@ -151,24 +159,15 @@ Never auto-approve `live pause` or `live budget`.
 
 ---
 
-## Getting Started (5 minutes, no credentials)
+## Developer demo (no credentials)
 
-1. **Seed the brain:**
-   ```
-   python scripts/seed_db.py
-   ```
-2. **Activate the demo client:**
-   ```
-   cp 02_Active_Clients/Aurora_Skincare/.env.example 02_Active_Clients/Aurora_Skincare/.env
-   ```
-3. **Run a command:**
-   ```
-   python foundry.py account audit --client Aurora_Skincare
-   ```
-4. **Verify everything works:**
-   ```
-   python scripts/smoke_test.py
-   ```
+Cross-platform; run from the repo root. Uses the bundled `Aurora_Skincare` demo tenant.
+
+```
+python scripts/seed_db.py
+python foundry.py account audit --client Aurora_Skincare
+python scripts/smoke_test.py
+```
 
 ---
 
@@ -191,7 +190,7 @@ Never auto-approve `live pause` or `live budget`.
 | `foundry economics leadgen --deal-value ... --close-rate ...` | — | Break-even CPL and CPQL for lead-gen and WhatsApp funnels |
 
 ### Campaigns / Content / Tracking / Leads / Creative / Competitive / Seasonal / Forecast / Ops / Tenants
-23 more verbs covering campaign visibility (including `campaigns import` for CSV exports with no API access), live pull/optimize/pause/budget, setup, content pipeline, content pipeline, tracking readiness, lead scoring, creative hooks/angles, competitive positioning, MENA seasonal planning, budget forecasting, engine health, and multi-tenant management. See `skills/growth-architect-foundry/SKILL.md` for the full roster.
+23 more verbs covering campaign visibility (including `campaigns import` for CSV exports with no API access), live pull/optimize/pause/budget, setup, content pipeline, tracking readiness, lead scoring, creative hooks/angles, competitive positioning, MENA seasonal planning, budget forecasting, engine health, and multi-tenant management. See `skills/growth-architect-foundry/SKILL.md` for the full roster.
 
 ---
 
@@ -202,10 +201,10 @@ Never auto-approve `live pause` or `live budget`.
 - Confirms every engine module imports cleanly
 - Re-checks the path-traversal security fix
 - Runs a real signal through the content-engine pipeline
-- Runs all 31 commands against the demo tenant
+- Runs the main command groups against the demo tenant (about a dozen verbs)
 - Pins the calculator's money math to hand-computed values
 
-12 checks, pass/fail per check, final tally. Same test CI runs on every push.
+12 checks, pass/fail per check, final tally. CI runs on Windows, Linux and macOS ([workflow badge](https://github.com/mohamedOmar11111/growth-architect-foundry/actions/workflows/kernel-guard.yml)).
 
 ---
 
@@ -248,7 +247,8 @@ risk of one client's data leaking into another's run.
 - **Clients** (`02_Active_Clients/`) — per-tenant folders with .env, STRATEGY.md, signals, reports
 - **Foundry CLI** (`foundry.py`) — unified entry point for all 31 commands
 
-Every command is deterministic Python. No LLM calls in the engine. Judgment
+The audit, report and calculator commands are deterministic Python: same input, same output. The only LLM
+call is the optional creative-brief loop / `agent_shim.py`, and only if you set an API key. Judgment
 work stays in the AI interface layer (skills and agents). Money figures come
 from `calc.py` with assumptions printed alongside every number.
 
