@@ -15,6 +15,15 @@ Safety model (non-negotiable):
     7-day window (ledger in the tenant's 04_Reports/), so repeated small
     steps cannot compound past the learning-phase guardrail.
 
+Honest limits (read before trusting this as a security boundary):
+  - The campaign key a person must type is PRINTED in the prompt, so an agent
+    that wraps the command in a pseudo-terminal can read it and answer.
+  - Ad-platform tokens live in the tenant .env, readable by any agent with
+    shell access; such an agent can call the platform APIs directly and bypass
+    this module entirely. The ledger and budget-log.md raise the bar (tamper /
+    delete detection) but an agent with write access can edit both.
+  The real control is the human-typed key plus keeping agent permission prompts on.
+
 Platform support: Google Ads (google-ads SDK; MCC via GOOGLE_ADS_LOGIN_CUSTOMER_ID)
 and Meta (raw REST). New platforms: add a fetcher + mutator pair.
 """
@@ -23,8 +32,13 @@ from __future__ import annotations
 
 import datetime
 import json
+import contextlib
 import math
+import os
 import sys
+import tempfile
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +51,10 @@ MAX_BUDGET_CHANGE_PCT = 0.20  # rule 3: respect learning
 EXIT_REFUSED = 3  # a safety gate refused the action (distinct from failure=1, bad input=2)
 BUDGET_WINDOW_DAYS = 7
 LEDGER_NAME = "budget-ledger.json"
+BUDGET_LOG_NAME = "budget-log.md"
+LOCK_TIMEOUT_S = 10.0
+REFUSED_PREFIX = "REFUSED: "  # mutator message prefix meaning "safety refusal", mapped to exit 2
+LEDGER_STATUSES = ("pending", "applied", "failed")
 
 GOOGLE_KEYS = ("GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET",
                "GOOGLE_ADS_REFRESH_TOKEN", "GOOGLE_ADS_DEVELOPER_TOKEN",
@@ -195,7 +213,8 @@ def _google_update_budget(tenant: TenantContext, campaign_id: str,
     try:
         found = list(ga_service.search(
             customer_id=customer_id,
-            query=("SELECT campaign.campaign_budget FROM campaign "
+            query=("SELECT campaign.campaign_budget, campaign_budget.explicitly_shared, "
+                   "campaign_budget.reference_count FROM campaign "
                    f"WHERE campaign.id = {int(campaign_id)}"),
         ))
     except (*_google_errors(), ValueError) as exc:
@@ -203,10 +222,16 @@ def _google_update_budget(tenant: TenantContext, campaign_id: str,
     if not found or not found[0].campaign.campaign_budget:
         return False, f"Campaign {campaign_id} not found or has no budget."
 
+    shared = found[0].campaign_budget
+    if shared.explicitly_shared or shared.reference_count > 1:
+        return False, (f"{REFUSED_PREFIX}campaign {campaign_id} uses a shared budget; changing it would "
+                       "change other campaigns too, and the cap/ledger track one campaign. "
+                       "Change it in the ad platform UI.")
+
     budget_service = client.get_service("CampaignBudgetService")
     operation = client.get_type("CampaignBudgetOperation")
     operation.update.resource_name = found[0].campaign.campaign_budget
-    operation.update.amount_micros = int(new_budget * 1_000_000)
+    operation.update.amount_micros = int(round(new_budget * 1_000_000))
     mask = client.get_type("FieldMask")
     mask.paths.append("amount_micros")
     operation.update_mask.CopyFrom(mask)
@@ -267,7 +292,9 @@ def _meta_fetch_campaigns(tenant: TenantContext) -> dict[str, dict]:
 
     campaigns: dict[str, dict] = {}
     for row in campaign_rows:
-        budget_cents = row.get("daily_budget") or row.get("lifetime_budget") or "0"
+        # daily_budget only: writes set daily_budget, so a lifetime-only campaign
+        # must read as 0 and trip the "no campaign-level budget" fail-closed path.
+        budget_cents = row.get("daily_budget") or "0"
         campaigns[row["id"]] = {
             "id": row["id"], "name": sanitize_text(row["name"]), "status": row["status"],
             "budget": int(budget_cents) / 100, "platform": "meta",
@@ -318,7 +345,7 @@ def _meta_pause_campaign(tenant: TenantContext, campaign_id: str) -> tuple[bool,
 def _meta_update_budget(tenant: TenantContext, campaign_id: str,
                         new_budget: float) -> tuple[bool, str]:
     """Daily budget, in cents on the wire."""
-    return _meta_post(tenant, campaign_id, {"daily_budget": int(new_budget * 100)},
+    return _meta_post(tenant, campaign_id, {"daily_budget": int(round(new_budget * 100))},
                       f"Meta campaign {campaign_id} budget updated to {new_budget:.2f}.",
                       "Failed to update Meta budget")
 
@@ -336,14 +363,44 @@ def _ledger_path(tenant: TenantContext) -> Path:
     return tenant.reports_dir / LEDGER_NAME
 
 
+def _bad_ledger(path: Path, why: str) -> LiveFetchError:
+    return LiveFetchError(f"Budget ledger invalid ({path}): {why}")
+
+
+def _positive_finite(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+
+
+def _validate_ledger(path: Path, data: Any) -> list[dict]:
+    if not isinstance(data, list):
+        raise _bad_ledger(path, "top level must be a list")
+    for i, e in enumerate(data):
+        if not isinstance(e, dict):
+            raise _bad_ledger(path, f"entry {i} is not an object")
+        if not isinstance(e.get("key"), str):
+            raise _bad_ledger(path, f"entry {i} has no string 'key'")
+        if not (_positive_finite(e.get("from")) and _positive_finite(e.get("to"))):
+            raise _bad_ledger(path, f"entry {i} needs finite 'from'/'to' > 0")
+        try:
+            datetime.datetime.fromisoformat(e["ts"])
+        except (KeyError, TypeError, ValueError):
+            raise _bad_ledger(path, f"entry {i} has no valid 'ts'") from None
+        if e.get("status", "applied") not in LEDGER_STATUSES:
+            raise _bad_ledger(path, f"entry {i} has unknown status")
+    return data
+
+
 def _read_ledger(path: Path) -> list[dict]:
+    """Fail closed on anything but a well-formed ledger: a corrupt or doctored
+    ledger (e.g. NaN 'from', which makes every cap comparison False) must not
+    silently disable the cap."""
     if not path.exists():
         return []
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        # Fail closed: a corrupt ledger must not silently disable the cap.
         raise LiveFetchError(f"Budget ledger unreadable ({path}): {exc}") from exc
+    return _validate_ledger(path, data)
 
 
 def budget_baseline(ledger: list[dict], key: str, current: float,
@@ -353,15 +410,156 @@ def budget_baseline(ledger: list[dict], key: str, current: float,
     now = now or datetime.datetime.now()
     cutoff = now - datetime.timedelta(days=BUDGET_WINDOW_DAYS)
     recent = [e for e in ledger
-              if e["key"] == key and datetime.datetime.fromisoformat(e["ts"]) >= cutoff]
+              if e["key"] == key and e.get("status") != "failed" and datetime.datetime.fromisoformat(e["ts"]) >= cutoff]
     return min(recent, key=lambda e: e["ts"])["from"] if recent else current
 
 
-def _record_budget_change(path: Path, key: str, old: float, new: float) -> None:
-    ledger = _read_ledger(path)
-    ledger.append({"ts": datetime.datetime.now().isoformat(timespec="seconds"),
-                   "key": key, "from": old, "to": new})
-    path.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+def _write_ledger_atomic(path: Path, ledger: list[dict]) -> None:
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".ledger-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(ledger, f, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def _try_lock(f, msvcrt, fcntl) -> bool:
+    try:
+        if msvcrt:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock(f, msvcrt, fcntl) -> None:
+    with contextlib.suppress(OSError):
+        if msvcrt:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def _ledger_lock(path: Path, timeout: float = LOCK_TIMEOUT_S):
+    """Exclusive lock around ledger read-modify-write (msvcrt / fcntl, else an
+    exclusive-create lockfile). Raises LiveFetchError on timeout (fail closed)."""
+    try:
+        import msvcrt
+    except ImportError:
+        msvcrt = None
+    try:
+        import fcntl
+    except ImportError:
+        fcntl = None
+    lock_path = path.with_suffix(".lock")
+    deadline = time.monotonic() + timeout
+    timed_out = LiveFetchError("Timed out waiting for the budget ledger lock.")
+    if msvcrt or fcntl:
+        with open(lock_path, "a+b") as f:
+            while not _try_lock(f, msvcrt, fcntl):
+                if time.monotonic() > deadline:
+                    raise timed_out
+                time.sleep(0.02)
+            try:
+                yield
+            finally:
+                _unlock(f, msvcrt, fcntl)
+        return
+    while True:  # fallback: exclusive-create lockfile
+        try:
+            os.close(os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            if time.monotonic() > deadline:
+                raise timed_out from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(lock_path)
+
+
+def _log_history_keys(log_path: Path, cutoff: datetime.datetime) -> set[str]:
+    """Campaign keys with a budget-log.md entry inside the window.
+    Line format: '- <iso ts> | <key> | <from> -> <to> | <status>'."""
+    if not log_path.exists():
+        return set()
+    keys: set[str] = set()
+    for line in log_path.read_text(encoding="utf-8").splitlines():
+        parts = [p.strip() for p in line.lstrip("- ").split("|")]
+        if len(parts) < 2:
+            continue
+        try:
+            if datetime.datetime.fromisoformat(parts[0]) >= cutoff:
+                keys.add(parts[1])
+        except ValueError:
+            continue
+    return keys
+
+
+def _check_history(tenant: TenantContext, ledger: list[dict], key: str) -> None:
+    """Tamper/delete detection: the audit log remembers a change the ledger has
+    forgotten. ponytail: this only raises the bar; a shell agent with write
+    access can edit BOTH files. The real control is the human-typed key."""
+    cutoff = datetime.datetime.now() - datetime.timedelta(days=BUDGET_WINDOW_DAYS)
+    if key in _log_history_keys(tenant.reports_dir / BUDGET_LOG_NAME, cutoff) \
+            and not any(e["key"] == key for e in ledger):
+        raise LiveFetchError("Budget ledger is missing history (deleted or edited). "
+                             "Change this budget in the ad platform UI.")
+
+
+def _append_budget_log(tenant: TenantContext, key: str, old: float, new: float, status: str) -> None:
+    ts = datetime.datetime.now().isoformat(timespec="seconds")
+    with open(tenant.reports_dir / BUDGET_LOG_NAME, "a", encoding="utf-8") as f:
+        f.write(f"- {ts} | {key} | {old:.2f} -> {new:.2f} | {status}\n")
+
+
+def _reserve_budget_change(tenant: TenantContext, key: str, current: float,
+                           new: float) -> tuple[str | None, float]:
+    """Under the lock: re-read the ledger, re-check the cap against it, and write a
+    'pending' entry BEFORE the platform call (a crash after this still counts).
+    Returns (entry_id, baseline); entry_id is None if the cap now blocks it."""
+    path = _ledger_path(tenant)
+    with _ledger_lock(path):
+        ledger = _read_ledger(path)
+        _check_history(tenant, ledger, key)
+        baseline = budget_baseline(ledger, key, current)
+        if baseline <= 0 or abs(new - baseline) / baseline > MAX_BUDGET_CHANGE_PCT:
+            return None, baseline
+        entry_id = uuid.uuid4().hex
+        ledger.append({"ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                       "key": key, "from": current, "to": new,
+                       "status": "pending", "id": entry_id})
+        _write_ledger_atomic(path, ledger)
+        _append_budget_log(tenant, key, current, new, "pending")
+    return entry_id, baseline
+
+
+def _finalize_budget_change(tenant: TenantContext, entry_id: str, status: str) -> None:
+    path = _ledger_path(tenant)
+    with _ledger_lock(path):
+        ledger = _read_ledger(path)
+        for e in ledger:
+            if e.get("id") == entry_id:
+                e["status"] = status
+        _write_ledger_atomic(path, ledger)
+
+
+def _refetch_campaign(tenant: TenantContext, key: str) -> dict | None:
+    """Fresh state of one campaign (reuses the platform fetch helpers).
+    Raises LiveFetchError if the fetch fails; None if the campaign vanished."""
+    platform, cid = _parse_platform_key(key)
+    fetch = {"google": _google_fetch_campaigns, "meta": _meta_fetch_campaigns}[platform]
+    return fetch(tenant).get(cid)
 
 
 # ── Unified fetch ───────────────────────────────────────────────────────────
@@ -568,6 +766,17 @@ def _cmd_pause(tenant: TenantContext, campaigns: dict[str, dict],
         return 0
     if not _human_approved(campaign_key):
         return EXIT_REFUSED
+    try:
+        fresh = _refetch_campaign(tenant, campaign_key)
+    except LiveFetchError as exc:
+        print(f"ERROR: could not re-verify the campaign before writing: {exc}", file=sys.stderr)
+        return 1
+    if fresh is not None and fresh["status"] == "PAUSED":
+        print(f"Campaign '{c['name']}' is already paused.")
+        return 0
+    if fresh is None or fresh["status"] != c["status"]:
+        print("ERROR: Account changed while waiting for approval. Re-run.", file=sys.stderr)
+        return EXIT_REFUSED
 
     if platform == "google":
         ok, msg = _google_pause_campaign(tenant, cid)
@@ -616,8 +825,13 @@ def _cmd_budget(tenant: TenantContext, campaigns: dict[str, dict],
     c = campaigns[campaign_key]
     platform, cid = _parse_platform_key(campaign_key)
     current = c["budget"]
+    if not math.isfinite(current):
+        print(f"ERROR: campaign '{c['name']}' reports a non-finite budget; refusing.",
+              file=sys.stderr)
+        return 2
     try:
         ledger = _read_ledger(_ledger_path(tenant))
+        _check_history(tenant, ledger, campaign_key)
     except LiveFetchError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
@@ -654,22 +868,45 @@ def _cmd_budget(tenant: TenantContext, campaigns: dict[str, dict],
     if not _human_approved(campaign_key):
         return EXIT_REFUSED
 
-    if platform == "google":
-        ok, msg = _google_update_budget(tenant, cid, new_budget)
-    elif platform == "meta":
-        ok, msg = _meta_update_budget(tenant, cid, new_budget)
-    else:
+    if platform not in ("google", "meta"):
         print(f"ERROR: unsupported platform '{platform}'", file=sys.stderr)
         return 2
+    try:
+        fresh = _refetch_campaign(tenant, campaign_key)
+    except LiveFetchError as exc:
+        print(f"ERROR: could not re-verify the campaign before writing: {exc}", file=sys.stderr)
+        return 1
+    if fresh is None or fresh["status"] != c["status"] or abs(fresh["budget"] - current) > 1e-9:
+        print("ERROR: Account changed while waiting for approval. Re-run.", file=sys.stderr)
+        return EXIT_REFUSED
 
+    # Record INTENT first (pending counts against the cap even if we crash).
+    try:
+        entry_id, _ = _reserve_budget_change(tenant, campaign_key, current, new_budget)
+    except LiveFetchError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    if entry_id is None:
+        print("ERROR: the cumulative cap no longer allows this change (ledger updated "
+              "while waiting). Re-run.", file=sys.stderr)
+        return 2
+
+    mutate = _google_update_budget if platform == "google" else _meta_update_budget
+    ok, msg = mutate(tenant, cid, new_budget)
     print(f"\n{'✅' if ok else '❌'} {msg}")
+    try:
+        _finalize_budget_change(tenant, entry_id, "applied" if ok else "failed")
+    except LiveFetchError as exc:
+        print(f"⚠️  WARNING: the platform call {'SUCCEEDED' if ok else 'failed'} but the ledger "
+              f"could not be updated ({exc}). The 'pending' entry still counts against the cap.",
+              file=sys.stderr)
     if ok:
-        _record_budget_change(_ledger_path(tenant), campaign_key, current, new_budget)
         append_log(tenant.name, "campaigns-budget",
                    f"Budget {platform} campaign '{c['name']}' (ID: {cid}): "
                    f"{current:.2f} -> {new_budget:.2f} ({change_pct * 100:+.1f}%)",
-                   tenant.reports_dir / "budget-log.md")
-    return 0 if ok else 1
+                   tenant.reports_dir / BUDGET_LOG_NAME)
+        return 0
+    return 2 if msg.startswith(REFUSED_PREFIX) else 1
 
 
 # ── Dispatch ────────────────────────────────────────────────────────────────
