@@ -23,12 +23,12 @@ def test_forecast_without_report_says_so(monkeypatch, tmp_path, capsys):
 def test_forecast_projects_and_judges_against_target(monkeypatch, tmp_path, capsys):
     t = make_tenant(monkeypatch, tmp_path, env="TARGET_CPA=10\n")   # observed CPA 1000/58 = 17.24 -> 1.72x
     import_csv(t, tmp_path)
-    opts = {"_extra": {}}
+    opts = {"_extra": {}, "days": 7}
     assert forecast.run(t, opts) == 0
     out = capsys.readouterr().out
     data = opts["_extra"]["_data"]
-    assert data["weekly_spend"] == 1000 and data["weekly_conversions"] == 58
-    assert data["monthly_spend"] == pytest.approx(4330) and data["campaigns_active"] == 3
+    assert data["period_spend"] == 1000 and data["period_conversions"] == 58
+    assert data["monthly_spend"] == pytest.approx(1000 * 30 / 7) and data["campaigns_active"] == 3
     assert data["observed_cpa"] == pytest.approx(1000 / 58) and data["target_cpa"] == 10.0
     assert "1.72x target — cut waste before scaling" in out and "not guarantees" in out
 
@@ -37,7 +37,7 @@ def test_forecast_projects_and_judges_against_target(monkeypatch, tmp_path, caps
 def test_forecast_target_bands(monkeypatch, tmp_path, capsys, target, needle):
     t = make_tenant(monkeypatch, tmp_path, env=f"TARGET_CPA={target}\n")
     import_csv(t, tmp_path)
-    forecast.run(t)
+    forecast.run(t, {"days": 7})
     assert needle in capsys.readouterr().out
 
 
@@ -45,7 +45,7 @@ def test_forecast_zero_conversions_has_no_cpa(monkeypatch, tmp_path, capsys):
     t = make_tenant(monkeypatch, tmp_path, env="TARGET_CPA=10\n")
     import_csv(t, tmp_path, "Campaign name,Delivery,Results,Impressions,Clicks (all),Amount spent (USD)\n"
                             "A,active,0,1000,10,50\n")
-    opts = {"_extra": {}}
+    opts = {"_extra": {}, "days": 7}
     forecast.run(t, opts)
     assert opts["_extra"]["_data"]["observed_cpa"] is None
     assert "Observed CPA:** n/a" in capsys.readouterr().out
@@ -65,8 +65,8 @@ def test_season_active_and_prep_window(monkeypatch, tmp_path, capsys):
     assert "ACTIVE NOW" in out and "White Friday" in out
     assert "UAE National Day" in out and "(3 days away)" in out and "PREP WINDOW OPEN" in out
     assert "Start now:** 3 days left" in out
-    assert "### Saudi National Day" not in out          # already past
-    assert "Ramadan 2027 (approx)" in out and "prep starts 2027-01-19" in out
+    assert "### Saudi National Day 2026" not in out          # already past
+    assert "Ramadan 2027 (expected, moon-dependent)" in out and "prep starts 2027-01-09" in out
     assert list(t.reports_dir.glob("*-season-plan.md"))
 
 

@@ -10,9 +10,39 @@ guarantees, always labeled.
 
 from __future__ import annotations
 
+import datetime
+import re
+
 from tenant import TenantContext
 from utils import append_log
 from commands.state import collect_snapshot
+
+
+MONTH_DAYS = 30
+NO_PERIOD_MSG = ("Cannot forecast: the report period is unknown. "
+                 "Re-import with a dated export or pass --days N.")
+LIVE_PULL_DAYS = 7  # live pulls query LAST_7_DAYS
+
+
+def _report_days(ad: dict, opts: dict) -> int | None:
+    """Days the report covers: explicit opts['days'], else the dated period,
+    else 7 for a live pull; None when unknowable. ponytail: --days is not
+    wired in foundry.py's arg parser, so only opts['days'] works for now."""
+    explicit = opts.get("days")
+    if explicit is not None:
+        try:
+            n = int(float(explicit))
+        except (TypeError, ValueError):
+            return None
+        return n if n >= 1 else None
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})", ad.get("period") or "")
+    if m:
+        try:
+            a, b = (datetime.date.fromisoformat(x) for x in m.groups())
+        except ValueError:
+            return None
+        return (b - a).days + 1 if b >= a else None
+    return LIVE_PULL_DAYS if ad.get("source") == "live" else None
 
 
 def run(tenant: TenantContext, opts: dict | None = None) -> int:
@@ -31,35 +61,39 @@ def run(tenant: TenantContext, opts: dict | None = None) -> int:
         print(output)
         return 0
 
+    days = _report_days(ad, opts)
+    if days is None:
+        print(f"# {tenant.name} — Forecast — {now.strftime('%Y-%m-%d %H:%M')}\n\n{NO_PERIOD_MSG}")
+        return 0
+
     totals = ad["totals"]
     rows = ad["rows"]
     total_spend = totals["cost"]
     total_conv = totals["conversions"]
     cpa = totals["cpa"]
 
-    # Weekly extrapolation from 7-day captured data
-    weekly_spend = total_spend
-    weekly_conv = total_conv
-    monthly_spend = weekly_spend * 4.33  # ~30/7
-    monthly_conv = weekly_conv * 4.33
+    scale = MONTH_DAYS / days
+    monthly_spend = total_spend * scale
+    monthly_conv = total_conv * scale
 
     target_cpa = snap["config"]["target_cpa"]
 
     lines = [
         f"# {tenant.name} — Forecast — {now.strftime('%Y-%m-%d %H:%M')}",
         "",
-        "**These are extrapolations from the last 7 days of captured data, "
+        f"**These are extrapolations from the {days} days of captured data, "
         "not guarantees.** Actual results will differ — seasonality, creative "
         "fatigue, budget changes, and market shifts all move numbers. Use these "
         "as a baseline to reason from, not a target to hit.",
         "",
         "## Current Trajectory (from captured report)",
-        f"- **Weekly spend:** {weekly_spend:,.2f}",
-        f"- **Weekly conversions:** {weekly_conv:,.0f}",
+        f"- **Period covered:** {days} days",
+        f"- **Spend in period:** {total_spend:,.2f}",
+        f"- **Conversions in period:** {total_conv:,.0f}",
         f"- **Observed CPA:** {cpa:.2f}" if cpa else "- **Observed CPA:** n/a (no conversions)",
         f"- **Campaigns active:** {len(rows)}",
         "",
-        "## Monthly Projection (if current pace holds)",
+        f"## Monthly Projection (if current pace holds; x{MONTH_DAYS}/{days})",
         f"- **Monthly spend:** ~{monthly_spend:,.2f}",
         f"- **Monthly conversions:** ~{monthly_conv:,.0f}",
         f"- **Monthly CPA:** ~{cpa:.2f}" if cpa else "- **Monthly CPA:** n/a",
@@ -86,13 +120,14 @@ def run(tenant: TenantContext, opts: dict | None = None) -> int:
         "",
         "## Honest Limits",
         "- Projections assume no budget changes, no creative fatigue, no seasonality.",
-        "- 7 days is a short window — confidence grows with 30+ days of data.",
+        f"- {days} days is a short window — confidence grows with 30+ days of data.",
         "- Every number here is an estimate. Verify with `calc.py` before committing budget.",
     ]
 
     opts.setdefault("_extra", {})["_data"] = {
-        "weekly_spend": weekly_spend,
-        "weekly_conversions": weekly_conv,
+        "period_days": days,
+        "period_spend": total_spend,
+        "period_conversions": total_conv,
         "monthly_spend": monthly_spend,
         "monthly_conversions": monthly_conv,
         "observed_cpa": cpa,

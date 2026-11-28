@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 
+import calc
 from calc import render_text
 
 
@@ -51,7 +52,7 @@ def _run_variant(opts: dict, func, required: list[str], optional: dict[str, obje
     if optional:
         for key, default in optional.items():
             val = opts.get(key)
-            ns_args[key] = float(val) if val is not None and isinstance(default, (int, float)) else (val or default)
+            ns_args[key] = float(val) if val is not None and isinstance(default, (int, float)) else (val if val is not None else default)
 
     # Ensure func is present on namespace
     ns_args["func"] = func
@@ -72,54 +73,16 @@ def _run_variant(opts: dict, func, required: list[str], optional: dict[str, obje
 
 
 def cmd_breakeven(opts: dict) -> int:
-    return _run_variant(opts, cmd_breakeven_impl, ["price", "cogs"],
+    return _run_variant(opts, calc.cmd_breakeven, ["price", "cogs"],
                         {"shipping": 0.0, "fees": 0.0, "confirm": 1.0,
-                         "deliver": 1.0, "return_cost": 0.0})
-
-
-def cmd_breakeven_impl(ns):
-    from calc import _unit_economics
-    unit = _unit_economics(ns.price, ns.cogs, ns.shipping, ns.fees,
-                           ns.confirm, ns.deliver, ns.return_cost)
-    return {
-        "command": "breakeven", "inputs": vars(ns),
-        "delivered_rate": unit["delivered_rate"],
-        "revenue_per_placed_order": unit["revenue_per_placed"],
-        "non_ad_cost_per_placed_order": unit["non_ad_cost_per_placed"],
-        "contribution_per_placed_order": unit["contribution_per_placed"],
-        "break_even_cpa_per_placed_order": unit["break_even_cpa"],
-        "break_even_roas": unit["break_even_roas"],
-        "working_target_cpa": unit["break_even_cpa"] / 1.2,
-    }
+                         "deliver": 1.0, "return_cost": 0.0,
+                         "margin_buffer": calc.MARGIN_BUFFER})
 
 
 def cmd_cod(opts: dict) -> int:
-    return _run_variant(opts, cmd_cod_impl, ["spend", "orders", "aov", "cogs"],
+    return _run_variant(opts, calc.cmd_cod, ["spend", "orders", "aov", "cogs"],
                         {"confirm": 1.0, "deliver": 1.0, "ship_out": 0.0,
                          "fees": 0.0, "return_cost": 0.0})
-
-
-def cmd_cod_impl(ns):
-    from calc import _unit_economics
-    unit = _unit_economics(ns.aov, ns.cogs, ns.ship_out, ns.fees,
-                           ns.confirm, ns.deliver, ns.return_cost)
-    if ns.spend < 0 or ns.orders <= 0:
-        raise ValueError("spend must be >= 0 and orders must be > 0.")
-    delivered = ns.orders * unit["delivered_rate"]
-    revenue = delivered * ns.aov
-    non_ad = ns.orders * unit["non_ad_cost_per_placed"]
-    profit = revenue - ns.spend - non_ad
-    return {
-        "command": "cod", "inputs": vars(ns),
-        "delivered_orders": delivered,
-        "delivered_revenue": revenue,
-        "real_roas": revenue / ns.spend if ns.spend else None,
-        "real_cpa_per_placed_order": ns.spend / ns.orders,
-        "break_even_cpa_per_placed_order": unit["break_even_cpa"],
-        "gross_profit_after_ads": profit,
-        "verdict": ("profitable" if profit > 0 else "break-even" if profit == 0
-                    else "losing money — cut spend before scaling anything"),
-    }
 
 
 def cmd_learning(opts: dict) -> int:
@@ -128,7 +91,6 @@ def cmd_learning(opts: dict) -> int:
 
 
 def cmd_learning_impl(ns):
-    import calc
     return calc.cmd_learning(ns)
 
 
@@ -138,17 +100,16 @@ def cmd_vat(opts: dict) -> int:
 
 
 def cmd_vat_impl(ns):
-    import calc
     return calc.cmd_vat(ns)
 
 
 def cmd_leadgen(opts: dict) -> int:
     return _run_variant(opts, cmd_leadgen_impl, ["deal_value", "close_rate"],
-                        {"cogs": 0.0, "qualify_rate": 1.0, "spend": None, "leads": None})
+                        {"cogs": 0.0, "qualify_rate": 1.0, "spend": None, "leads": None,
+                         "margin_buffer": calc.MARGIN_BUFFER})
 
 
 def cmd_leadgen_impl(ns):
-    import calc
     if ns.spend is not None:
         ns.spend = float(ns.spend)
     if ns.leads is not None:
