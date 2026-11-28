@@ -14,6 +14,7 @@ path into the installed skill, so the agent knows where `foundry.py` lives.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -28,14 +29,25 @@ def _patched(text: str) -> str:
     return text.replace(SENTINEL, REPO.as_posix())
 
 
+def _refuse_symlink(*paths: Path) -> None:
+    """Never write through a symlink: it could redirect the install anywhere."""
+    for path in paths:
+        if path.is_symlink():
+            print(f"Refusing: {path} is a symlink.", file=sys.stderr)
+            raise SystemExit(2)
+
+
 def install_skill(base: Path) -> Path:
     """Copy the skill to <base>/.agents/skills/<name>/ with FOUNDRY_HOME filled in."""
-    dest = base / ".agents" / "skills" / SKILL
+    agents, skills = base / ".agents", base / ".agents" / "skills"
+    dest = skills / SKILL
+    _refuse_symlink(agents, skills, dest)
     if dest.exists():
-        if not (dest / "SKILL.md").is_file():
-            raise SystemExit(f"{dest} exists and is not a Foundry skill; refusing to overwrite.")
+        if not (dest / "SKILL.md").is_file() or dest.name != SKILL:
+            print(f"{dest} exists and is not a Foundry skill; refusing to overwrite.", file=sys.stderr)
+            raise SystemExit(2)
         shutil.rmtree(dest)
-    shutil.copytree(REPO / "skills" / SKILL, dest)
+    shutil.copytree(REPO / "skills" / SKILL, dest, symlinks=True)
     skill_md = dest / "SKILL.md"
     skill_md.write_text(_patched(skill_md.read_text(encoding="utf-8")), encoding="utf-8")
     return dest
@@ -48,20 +60,30 @@ def _managed_block() -> str:
     return _patched(text[start:end])
 
 
+def _write_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".foundry-tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def upsert_agents_md(workspace: Path) -> Path:
     """Add or refresh the managed block in <workspace>/AGENTS.md, keeping user content."""
     path = workspace / "AGENTS.md"
+    _refuse_symlink(path, path.with_name(path.name + ".foundry-bak"), path.with_name(path.name + ".foundry-tmp"))
     block = _managed_block()
     if not path.exists():
-        path.write_text(block + "\n", encoding="utf-8")
+        _write_atomic(path, block + "\n")
         return path
     text = path.read_text(encoding="utf-8")
-    if BEGIN in text and END in text:
-        start, end = text.index(BEGIN), text.index(END) + len(END)
-        text = text[:start] + block + text[end:]
+    backup = path.with_name(path.name + ".foundry-bak")
+    if not backup.exists():
+        backup.write_text(text, encoding="utf-8")
+    start, end = text.find(BEGIN), text.find(END)
+    if 0 <= start < end:
+        text = text[:start] + block + text[end + len(END):]
     else:
         text = text.rstrip("\n") + "\n\n" + block + "\n"
-    path.write_text(text, encoding="utf-8")
+    _write_atomic(path, text)
     return path
 
 

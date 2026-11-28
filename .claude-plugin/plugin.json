@@ -8,5 +8,6 @@
   "license": "MIT",
   "keywords": ["marketing", "ads", "google-ads", "meta-ads", "agency", "arabic", "mena"],
   "skills": "./skills/",
-  "commands": "./commands/"
+  "commands": "./commands/",
+  "hooks": { "PreToolUse": [ { "matcher": "Read|Edit|Write|MultiEdit", "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/deny_env.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/deny_env.py\"" } ] } ] }
 }
