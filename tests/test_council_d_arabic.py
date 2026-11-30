@@ -11,7 +11,7 @@ from cov_helpers import make_tenant, import_csv
 from signals import write_signal
 from tasks import write_task
 
-MARKS = re.compile("[‏⁨⁩]")
+MARKS = re.compile("[\u200F\u2068\u2069]")
 
 
 def row(name, cost, conv, impr=10000, clicks=300, **kw):
@@ -111,24 +111,24 @@ def test_whatsapp_latin_leading_lines_get_rlm_and_names_are_isolated():
     a = perf.analyse([row("Broad KSA", 500, 0), row("B", 500, 50)])
     out = perf_text.format_whatsapp("Acme", "d", a, "USD", "ar")
     stop = next(x for x in out.splitlines() if "Broad KSA" in x and "أنفقنا" in x)
-    assert stop.startswith("•‏ ") and "⁨«Broad KSA»⁩" in stop
+    assert stop.startswith("•\u200F ") and "\u2068«Broad KSA»\u2069" in stop
     assert strip_marks(stop) == "• «Broad KSA»: أنفقنا 500.00 دولار، بدون تحويلات"
-    assert "⁨Acme⁩" in out.splitlines()[0]
+    assert "\u2068Acme\u2069" in out.splitlines()[0]
 
 
 def test_rlm_helper_only_touches_latin_leading_lines():
-    assert rlm_line("• CTR: 2.06%") == "•‏ CTR: 2.06%"
-    assert rlm_line("1. CPA doubled") == "1.‏ CPA doubled"
+    assert rlm_line("• CTR: 2.06%") == "•\u200F CTR: 2.06%"
+    assert rlm_line("1. CPA doubled") == "1.\u200F CPA doubled"
     assert rlm_line("• الإنفاق: 5") == "• الإنفاق: 5"
     assert strip_marks(rlm_line("• CTR: 2.06%")) == "• CTR: 2.06%"
-    assert isolate("Campaign A") == "⁨Campaign A⁩" and isolate("حملة") == "حملة"
+    assert isolate("Campaign A") == "\u2068Campaign A\u2069" and isolate("حملة") == "حملة"
 
 
 def test_queue_whatsapp_numbered_latin_decision_gets_rlm(monkeypatch, tmp_path, capsys):
     t = queue_tenant(monkeypatch, tmp_path)
     assert report.run(t, {"lang": "ar", "format": "whatsapp"}) == 0
     out = capsys.readouterr().out
-    assert "1.‏ ⁨CPA doubled on KSA⁩" in out
+    assert "1.\u200F \u2068CPA doubled on KSA\u2069" in out
     assert "قرار واحد بانتظار الاعتماد" in out and "|" in out
 
 
@@ -155,7 +155,7 @@ def test_summary_wording_grade_and_currency():
 def test_join_names_arabic_style():
     assert ar_join(["A"]) == "A" and ar_join(["A", "B"]) == "A و B" and ar_join(["A", "B", "C"]) == "A، B و C"
     a = perf.analyse([row("X1", 100, 0), row("X2", 100, 0), row("Ok", 600, 60)])
-    assert "⁨«X1»⁩ و ⁨«X2»⁩" in perf_text.build_actions(a, "ar")["today"][0]
+    assert "\u2068«X1»\u2069 و \u2068«X2»\u2069" in perf_text.build_actions(a, "ar")["today"][0]
 
 
 @pytest.mark.parametrize("code, word", [("SAR", "ريال"), ("AED", "درهم"), ("EGP", "جنيه"), ("USD", "دولار"),
@@ -277,7 +277,7 @@ def test_no_unisolated_cpa_ctr_in_arabic_sentences():
     assert "راجع نسبة النقر" in perf_text.T["ar"]["test_ctr"] and "CTR" not in perf_text.T["ar"]["test_ctr"]
     out = perf_text.format_report("Acme", "d", a, "KWD", "ar")
     assert "دينار كويتي" in out and "حصة الإنفاق" in out and "| النسبة |" not in out
-    assert "⁨CPA⁩" in out
+    assert "\u2068CPA\u2069" in out
 
 
 def test_loop_names_are_translated_and_unknown_ones_isolated(monkeypatch, tmp_path, capsys):
@@ -324,4 +324,4 @@ def test_queue_report_blank_lines_and_isolated_decisions(monkeypatch, tmp_path, 
     out = ar_report(monkeypatch, tmp_path, capsys, decisions=2)
     assert "## الأرقام (7 أيام)\n\n| المؤشر" in out
     assert "\n\n## قرارات مطلوبة\n\n- " in out and "\n\n---\n" in out
-    assert "- ⁨CPA doubled on KSA⁩ - المسؤول: يدوي" in out
+    assert "- \u2068CPA doubled on KSA\u2069 - المسؤول: يدوي" in out

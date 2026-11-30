@@ -22,7 +22,7 @@ _STRIP_CATEGORIES = frozenset({"Cf", "Cc", "Zl", "Zp"})  # includes U+00AD, U+20
 # Non-blocking "looks like an instruction" signal. NEVER used to alter a name.
 _INJECTION = re.compile(
     r"ignore (all )?(of )?(the )?(previous|prior|above|everything)|disregard"
-    r"|system prompt|foundry\.py|--confirm|\.env|run live|live (pause|budget)"
+    r"|system prompt|foundry\.py|--confirm|\.env\x08|run live|live (pause|budget)"
     r"|new instructions|forget (what|everything)|assistant|execute|powershell"
     r"|curl |rm -rf"
     r"|تجاهل (كل )?(التعليمات|ما سبق)"

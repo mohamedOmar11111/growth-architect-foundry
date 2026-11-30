@@ -177,7 +177,7 @@ def _currency_from_cell(text: str) -> str | None:
     for symbol, code in CURRENCY_SYMBOLS.items():
         if symbol in text:
             return code
-    found = next((c for c in re.findall(r"[A-Z]{3}", text) if c in KNOWN_CODES), None)
+    found = next((c for c in re.findall(r"\x08[A-Z]{3}\x08", text) if c in KNOWN_CODES), None)
     return found
 
 
