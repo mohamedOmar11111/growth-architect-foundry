@@ -100,12 +100,15 @@ def _cmd_import(tenant: TenantContext, opts: dict, now) -> int:
     rows = parsed["rows"]
     warnings = parsed["warnings"]
     currency = parsed["currency"]
+    trusted, reasons = parsed["totals_trusted"], parsed["totals_reasons"]
+    has_revenue = parsed["has_revenue"]
 
     lines = [
         f"# {tenant.name} — Imported Ad Report — {now.strftime('%Y-%m-%d %H:%M')}",
         "",
         f"Scope: imported from `{csv_path.name}` ({len(rows)} campaign(s)), "
         f"currency {currency or 'not stated in the file'}, period {parsed['period'] or 'as exported'}. Read-only.",
+        f"Totals trusted: {'yes' if trusted else 'no (' + '; '.join(reasons) + ')'}",
         "",
         "## Import warnings",
         *([f"- {w}" for w in warnings] or ["None."]),
@@ -116,8 +119,8 @@ def _cmd_import(tenant: TenantContext, opts: dict, now) -> int:
         "",
         "## Campaign Summary (period as exported)",
         "| Campaign | Status | Daily Budget | Today's Spend | Impr. | Clicks | "
-        "CTR | Cost | Conversions | CPA |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "CTR | Cost | Conversions | CPA |" + (" Revenue |" if has_revenue else ""),
+        "|---|---|---|---|---|---|---|---|---|---|" + ("---|" if has_revenue else ""),
     ]
     for r in rows:
         cpa_str = f"{r['cpa']:.2f}" if r["cpa"] is not None else "—"
@@ -125,7 +128,7 @@ def _cmd_import(tenant: TenantContext, opts: dict, now) -> int:
             f"| {r['name']} | {r['status']} | {r['budget']:.2f} | "
             f"{r['today_cost']:.2f} | {r['impressions']:,} | "
             f"{r['clicks']:,} | {r['ctr']:.2f}% | {r['cost']:.2f} | "
-            f"{r['conversions']:.2f} | {cpa_str} |"
+            f"{r['conversions']:.2f} | {cpa_str} |" + (f" {r['revenue']:.2f} |" if has_revenue else "")
         )
     report = "\n".join(lines)
     report_path = tenant.reports_dir / f"{now.strftime('%Y-%m-%d-%H')}-ad-intel-report.md"
@@ -136,6 +139,8 @@ def _cmd_import(tenant: TenantContext, opts: dict, now) -> int:
         "total_conversions": sum(r["conversions"] for r in rows),
         "currency": currency,
         "warnings": warnings,
+        "totals_trusted": trusted,
+        "totals_reasons": reasons,
     }
     print(report)
     print(f"\n[{tenant.name}] campaigns import: report written -> {report_path}")
