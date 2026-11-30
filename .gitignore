@@ -34,3 +34,11 @@ Thumbs.db
 .coverage
 
 dist/
+
+# Hardening (slice H): any .env.* variant, ledgers, key material
+.env.*
+!.env.example
+!*.env.example
+budget-ledger.json
+*.pem
+*.key

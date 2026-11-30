@@ -11,12 +11,14 @@ existed.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import requests
 from dotenv import dotenv_values
 
 from paths import WORKSPACE as HQ_ROOT
+ALLOWED_TOKEN_NAME = re.compile(r"^TELEGRAM_")
 NOTIFICATIONS_CONFIG = HQ_ROOT / "05_System_Configs" / "notifications.json"
 
 
@@ -42,6 +44,11 @@ def send_message(text: str) -> None:
     telegram = _load_config()
     chat_id = telegram["chat_id"]
     token_key = telegram["bot_token_env"]
+    if not ALLOWED_TOKEN_NAME.match(token_key):
+        raise TelegramConfigError(
+            f"bot_token_env '{token_key}' must start with TELEGRAM_; anything else could be an "
+            "ad-platform secret, and those must never be sent to api.telegram.org — refusing."
+        )
 
     # notifications.json is lower-trust than this file (it's config data, not
     # code) — same unvalidated-join risk as tenant.py had before that fix.
@@ -53,6 +60,12 @@ def send_message(text: str) -> None:
         raise TelegramConfigError(
             f"Configured env_file '{telegram['env_file']}' resolves outside "
             f"{HQ_ROOT} — refusing."
+        )
+    tenants = (HQ_ROOT / "02_Active_Clients").resolve()
+    if tenants in env_file.parents:
+        raise TelegramConfigError(
+            f"Configured env_file '{telegram['env_file']}' is inside a tenant folder (may hold ad-platform "
+            "secrets) — use a separate env file for the Telegram bot token. Refusing."
         )
     if not env_file.exists():
         raise TelegramConfigError(f"Configured env_file does not exist: {env_file}")
