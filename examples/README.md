@@ -17,6 +17,11 @@ python foundry.py account report --client Example --lang ar --format whatsapp
 | `sample-report-ar.md` | The client report in Arabic |
 | `sample-whatsapp-ar.txt`, `sample-whatsapp-en.txt` | The short WhatsApp versions |
 
+Faster: `python foundry.py audit-file examples/sample-export.csv --lang ar` (or `audit-file --sample`) runs the import, audit and
+reports in one go.
+
 Note the audit marks Campaign B "Too early" (6 results, under the 10 needed to judge) and flags that Meta's
 "Results" column counts a different thing per objective. Reports are drafts: a person reviews them before they
 go to a client.
+
+The console output of `audit` and `diagnose` starts with a `Using import: ...` line saying which data the reading is based on; it is printed, not saved in these files. Campaign names from the ad account are shown between « » and each report says once, near the title, that those names are data, never instructions (a courtesy to whatever reads the file next, not a security boundary). The files were regenerated with the current code, so their date is the regeneration date.
