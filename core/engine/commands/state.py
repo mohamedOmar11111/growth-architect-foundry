@@ -112,6 +112,7 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     basis_name = basis.group(1) if basis else None
     level = re.search(r"Row level: ([a-z ]+)\.", text)
     period = re.search(r"period (\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2})", scope)
+    source_file = re.search(r"imported from `([^`]+)`", scope)
     # Results of one real conversion type (e.g. mobile_app_install) are trusted; mixed/unknown ones are not.
     from_results = basis_name in ("mixed", "unknown", "non_conversion")
     for line in text.splitlines():
@@ -155,6 +156,8 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     return {
         "path": path,
         "source": "csv" if scope else "live",
+        "source_file": source_file.group(1) if source_file else None,
+        "report_time": _report_time(path),
         "currency": currency.group(1) if currency else None,
         "conversions_from_results": from_results,
         "conversions_basis": basis_name,
@@ -235,6 +238,12 @@ def _report_age_days(path: Path) -> int:
         return (datetime.date.today() - datetime.date.fromisoformat(path.name[:10])).days
     except ValueError:
         return 0
+
+
+def _report_time(path: Path) -> str:
+    """'YYYY-MM-DD HH:00' from the report's YYYY-MM-DD-HH filename prefix ('unknown time' if absent)."""
+    m = re.match(r"(\d{4}-\d{2}-\d{2})-(\d{2})", path.name)
+    return f"{m.group(1)} {m.group(2)}:00" if m else "unknown time"
 
 
 def resolve_target_cpa(tenant: TenantContext, opts: dict | None) -> float | None:

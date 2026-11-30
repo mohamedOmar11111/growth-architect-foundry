@@ -54,8 +54,8 @@ def test_live_pull_failure_is_not_ok_and_lists_errors(ws):
     assert "FETCH FAILED" in env["stderr"] or "no ad platform" in env["stderr"]
 
 
-def test_usage_errors_exit_2(ws):
-    assert run(ws, "account", "audit").returncode == 2            # missing --client
+def test_usage_errors_exit_2(ws, tmp_path):
+    assert run(tmp_path, "account", "audit").returncode == 2      # missing --client, no client to default to
     assert run(ws, "account", "nope", "--client", "Acme").returncode == 2
 
 
@@ -72,4 +72,5 @@ def test_live_write_in_json_mode_is_refused_exit_3(ws, monkeypatch):
 
 def test_plain_mode_unchanged(ws):
     r = run(ws, "account", "audit", "--client", "Acme")
-    assert r.returncode == 0 and r.stdout.lstrip().startswith("# Acme")
+    first, second = r.stdout.splitlines()[:2]      # line 1 names the data source, then the report
+    assert r.returncode == 0 and first.startswith("Using ") and second.startswith("# Acme")
