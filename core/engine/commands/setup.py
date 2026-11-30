@@ -44,7 +44,7 @@ def _write_private(path, text: str) -> None:
 
 def cmd_init(opts: dict) -> int:
     name = opts.get("client")
-    if not name or not NAME_RE.match(name) or name.upper() in RESERVED:
+    if not name or not NAME_RE.fullmatch(name) or name.upper() in RESERVED:
         print("ERROR: --client must be a plain folder name (letters, digits, _ or -), "
               "e.g. `setup init --client Acme_Store`.", file=sys.stderr)
         return 2
