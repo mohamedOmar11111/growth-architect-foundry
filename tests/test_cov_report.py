@@ -136,6 +136,6 @@ def test_provisional_and_no_clicks_labels():
     assert "(provisional)" in perf_text._score_line(a, "en")
     assert "أولي" in perf_text._score_line(a, "ar")
     assert perf_text._basis_note("mixed", "en") == []
-    assert perf_text._basis_note("leads", "ar") == ["المحتسب كنتيجة (عمود النتائج في Meta): العملاء المحتملون"]
+    assert perf_text._basis_note("leads", "ar") == ["المحتسب كنتيجة (عمود النتائج في ميتا): العملاء المحتملون"]
     a["has_clicks"] = False
     assert "| CTR | n/a |" in perf_text.format_report("T", "d", a, None, "en")

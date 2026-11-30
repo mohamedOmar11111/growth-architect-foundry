@@ -15,9 +15,25 @@ from commands.perf import MIN_CONV_TO_JUDGE, WEAK_CTR
 ROLE_LABELS_AR = {"winner": "كبّر", "ok": "أبقِ", "thin": "مبكر للحكم", "loser": "خفّض", "waste": "أوقف",
                   "unjudged": "-", "paused": "متوقفة"}
 GRADE_AR = {"A": "ممتاز", "B": "جيد", "C": "مقبول", "D": "ضعيف", "F": "ضعيف جدًا"}
-CURRENCY_AR = {"SAR": "ريال", "AED": "درهم", "EGP": "جنيه", "USD": "دولار", "KWD": "دينار", "QAR": "ريال قطري"}
-BASIS_AR = {"leads": "العملاء المحتملون", "purchase": "عمليات الشراء", "mobile_app_install": "تثبيتات التطبيق",
-            "link_click": "نقرات الرابط", "lead": "العملاء المحتملون"}
+CURRENCY_AR = {"SAR": "ريال", "AED": "درهم", "EGP": "جنيه", "USD": "دولار", "KWD": "دينار كويتي", "QAR": "ريال قطري"}
+# Meta indicator keys (e.g. "onsite_conversion.lead_grouped") are matched by substring, first hit wins.
+BASIS_AR = (("messaging", "المحادثات المبدوءة"), ("purchase", "عمليات الشراء"), ("install", "تثبيتات التطبيق"),
+            ("link_click", "نقرات الرابط"), ("lead", "العملاء المحتملون"), ("onsite_conversion", "التحويلات داخل ميتا"))
+BASIS_UNKNOWN_AR = "غير محدد"
+
+
+def basis_ar(basis: str) -> str:
+    key = basis.lower()
+    return next((word for needle, word in BASIS_AR if needle in key), BASIS_UNKNOWN_AR)
+
+
+def fmt_num(n: float) -> str:
+    """Counts: no decimals for integers, one for fractions, two (or '<0.01') when under 0.1."""
+    if n == int(n):
+        return f"{int(n):,}"
+    if abs(n) < 0.1:
+        return f"{n:.2f}" if abs(n) >= 0.005 else "<0.01"
+    return f"{n:,.1f}"
 
 # noun -> (one nom/gen, one acc, dual nom, dual obl, plural 3-10, tamyiz acc for 11+)
 _AR_FORMS = {
@@ -42,7 +58,7 @@ def ar_count(n: float, noun: str, case: str = "nom") -> str:
     if n == 0:
         return f"لا {plural}"
     if n != int(n):
-        return f"{n:,.1f} {plural}"
+        return f"{fmt_num(n)} {plural}"
     n = int(n)
     if n == 1:
         return one_a if case == "acc" else one_n
@@ -71,9 +87,23 @@ DRAFT_NOTE_AR = "*مسودة: تحتاج مراجعة المشغّل قبل إر
 _DRAFT_COMMENT = "<!-- مسودة للمشغّل: راجع التقرير واحذف قسم «للمشغّل فقط» قبل إرساله للعميل. -->"
 
 
+def _block_kind(line: str) -> str:
+    return "table" if line.startswith("|") else "list" if line.startswith("- ") else "text"
+
+
+def space_blocks(lines: list[str]) -> list[str]:
+    """Blank line before and after every markdown table / list (renderers drop them otherwise)."""
+    out: list[str] = []
+    for line in lines:
+        if out and out[-1] and line and _block_kind(out[-1]) != _block_kind(line):
+            out.append("")
+        out.append(line)
+    return out
+
+
 def rtl_document(lines: list[str]) -> str:
     """Arabic markdown report: draft banner on top, whole body right-to-left (blank lines keep markdown tables rendering)."""
-    return "\n".join([_DRAFT_COMMENT, '<div dir="rtl">', "", DRAFT_NOTE_AR, "", *lines, "", "</div>"])
+    return "\n".join([_DRAFT_COMMENT, '<div dir="rtl">', "", DRAFT_NOTE_AR, "", *space_blocks(lines), "", "</div>"])
 
 T = {
     "en": {
@@ -100,13 +130,13 @@ T = {
     "ar": {
         "roles": ROLE_LABELS_AR,
         "comp": {"efficiency": "الكفاءة", "conversion": "التحويل", "traffic": "جودة الزيارات", "concentration": "توزيع الإنفاق"},
-        "no_conv": "بدون تحويلات", "cpa": "CPA {v}",
+        "no_conv": "بدون تحويلات", "cpa": "تكلفة التحويل {v}",
         "today_track": "تأكد أن حدث التحويل يعمل وأن الملف المصدَّر يحتوي عمود النتائج قبل أي تعديل على المزايدة.",
         "today_waste": "تأكد من تفعيل التتبع على {names} ثم أوقفها أو خفّض ميزانيتها.",
         "today_loser": "خفّض ميزانية {names} بنسبة 20%.",
         "today_none": "لا شيء عاجل. أبقِ الإعداد كما هو وأعد الاستيراد الأسبوع القادم.",
         "test_winner": "كبّر {name} بنسبة تصل إلى 20% وراجع تكلفة التحويل بعد 7 أيام (الآن {cpa}).",
-        "test_ctr": "أعد كتابة الجملة الافتتاحية في {name} (وليس الخطوط) وراجع CTR بعد 7 أيام.",
+        "test_ctr": "أعد كتابة الجملة الافتتاحية في {name} (وليس الخطوط) وراجع نسبة النقر بعد 7 أيام.",
         "test_conc": "أطلق حملة ثانية برسالة مختلفة حتى لا يعتمد الحساب كله على حملة واحدة.",
         "test_target": "حدّد نقطة التعادل لتكلفة التحويل حتى نحكم على كل حملة بدقة أكبر.",
         "op_target": "لحساب نقطة التعادل: `economics breakeven` ثم أعد التشغيل مع `--target-cpa`.",
@@ -114,7 +144,7 @@ T = {
         "test_none": "لا يوجد اختبار مقترح بعد. أعد الاستيراد بعد أسبوع من البيانات.",
         "stop_line": "{name}: أنفقنا {spend}، {cpa}",
         "stop_none": "لا شيء للإيقاف في هذه البيانات.",
-        "limits": ["الفترة هي ما غطّاه الملف المصدَّر، ولا يذكرها الملف.",
+        "limits": ["الفترة هي ما يغطيه الملف المصدَّر، والملف نفسه لا يحدد تاريخها.",
                    "التحويلات كما تُبلّغ عنها المنصة. في حالة الدفع عند الاستلام احكم على الإيراد المُسلَّم.",
                    "القرارات (كبّر، أبقِ، خفّض، أوقف) والتقييم تعتمد على قواعد ثابتة في أداة التحليل، وليست معايير السوق."],
     },
@@ -196,11 +226,12 @@ def _campaign_table(perf: dict[str, Any], lang: str, currency: str | None) -> li
     noun = NOUN_HEAD[perf["noun"]][0 if lang == "en" else 1]
     cpa_head = f"CPA ({CURRENCY_AR.get(currency, currency)})" if currency else "CPA"
     head = (f"| {noun} | Spend | Share | Conversions | CPA | Call |" if lang == "en"
-            else f"| {noun} | الإنفاق | النسبة | التحويلات | {cpa_head} | القرار |")
+            else f"| {noun} | الإنفاق | حصة الإنفاق | التحويلات | {cpa_head} | القرار |")
     lines = [head, "|---|---|---|---|---|---|"]
     for r in perf["campaigns"]:
         cpa = f"{r['cost'] / r['conversions']:,.2f}" if r["conversions"] else "-"
-        lines.append(f"| {r['name']} | {_money(r['cost'], currency, lang)} | {r['share']:.0%} | {r['conversions']:,.0f} | "
+        conv = fmt_num(r["conversions"]) if lang == "ar" else f"{r['conversions']:,.0f}"
+        lines.append(f"| {r['name']} | {_money(r['cost'], currency, lang)} | {r['share']:.0%} | {conv} | "
                      f"{cpa} | {t['roles']['paused' if r['paused'] else r['role']]} |")
     return lines
 
@@ -209,7 +240,7 @@ def _basis_note(basis: str | None, lang: str) -> list[str]:
     if not basis or basis in ("mixed", "unknown", "non_conversion", "a conversions column"):
         return []
     if lang == "ar":
-        return [f"المحتسب كنتيجة (عمود النتائج في Meta): {BASIS_AR.get(basis, basis)}"]
+        return [f"المحتسب كنتيجة (عمود النتائج في ميتا): {basis_ar(basis)}"]
     return [f"Results counted as: {basis}"]
 
 
@@ -240,11 +271,11 @@ def _format_report_ar(tenant: str, date: str, perf: dict[str, Any], currency: st
     money = lambda v: _money(v, currency, "ar")  # noqa: E731
     summary = _score_line(perf, "ar")
     spent = f"أنفقنا {money(totals['cost'])} {ar_conversions_phrase(totals['conversions'])}"
-    cpa_part = f"، بمتوسط تكلفة تحويل (CPA) {money(totals['cpa'])}" if totals["cpa"] else ""
+    cpa_part = f"، بمتوسط تكلفة تحويل ({isolate('CPA')}) {money(totals['cpa'])}" if totals["cpa"] else ""
     lines = [f"# {isolate(tenant)} - تقرير الأداء - {date}", "", *_period_line(perf, "ar"),
              f"**الخلاصة:** {summary}. {spent}{cpa_part}.", "",
              "## الأرقام", "| المؤشر | القيمة |", "|---|---|",
-             f"| الإنفاق | {money(totals['cost'])} |", f"| التحويلات | {totals['conversions']:,.0f} |",
+             f"| الإنفاق | {money(totals['cost'])} |", f"| التحويلات | {fmt_num(totals['conversions'])} |",
              f"| تكلفة التحويل (CPA) | {money(totals['cpa']) if totals['cpa'] else '-'} |",
              f"| نسبة النقر (CTR) | {_ctr(perf, 'ar')} |", f"| مرات الظهور | {totals['impressions']:,.0f} |", "",
              f"## {NOUN_SECTION_AR[perf['noun']]}", *_campaign_table(perf, "ar", currency), "",
@@ -286,7 +317,7 @@ def format_whatsapp(tenant: str, date: str, perf: dict[str, Any], currency: str 
         money = lambda v: _money(v, currency, "ar")  # noqa: E731
         lines = [f"*ملخص الأداء - {isolate(tenant)}* ({date})", "",
                  f"📌 *الخلاصة:* {_score_line(perf, 'ar')}", "",
-                 f"• الإنفاق: {money(totals['cost'])}", f"• التحويلات: {totals['conversions']:,.0f}",
+                 f"• الإنفاق: {money(totals['cost'])}", f"• التحويلات: {fmt_num(totals['conversions'])}",
                  f"• تكلفة التحويل (CPA): {money(totals['cpa']) if totals['cpa'] else '-'}",
                  f"• نسبة النقر (CTR): {_ctr(perf, 'ar')}", "", "*افعل اليوم:*", *[f"• {a}" for a in acts["today"]],
                  "*أوقف / خفّض:*", *[f"• {a}" for a in acts["stop"]]]

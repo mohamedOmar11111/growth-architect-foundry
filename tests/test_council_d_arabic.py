@@ -97,7 +97,7 @@ def test_csv_ar_report_is_wrapped_rtl_with_markdown_intact():
     out = perf_text.format_report("Acme", "d", a, "USD", "ar")
     assert out.startswith("<!--") and '<div dir="rtl">' in out.splitlines()[1]
     assert out.rstrip().endswith("</div>")
-    assert "\n\n## الأرقام\n| المؤشر" in out or "## الأرقام\n| المؤشر" in out
+    assert "\n\n## الأرقام\n\n| المؤشر" in out
     assert "|---|---|---|---|---|---|" in out
     assert out.index("<!--") < out.index("*مسودة") < out.index("# ")
 
@@ -128,7 +128,7 @@ def test_queue_whatsapp_numbered_latin_decision_gets_rlm(monkeypatch, tmp_path, 
     t = queue_tenant(monkeypatch, tmp_path)
     assert report.run(t, {"lang": "ar", "format": "whatsapp"}) == 0
     out = capsys.readouterr().out
-    assert "1.‏ CPA doubled on KSA" in out
+    assert "1.‏ ⁨CPA doubled on KSA⁩" in out
     assert "قرار واحد بانتظار الاعتماد" in out and "|" in out
 
 
@@ -147,9 +147,9 @@ def test_summary_wording_grade_and_currency():
     assert line.count("(") == 1
     out = perf_text.format_report("Acme", "d", a, "SAR", "ar")
     assert "أنفقنا 1,000.00 ريال وحققنا 26 تحويلًا" in out and "أُنفق" not in out
-    assert "(CPA) 38.46 ريال" in out and "CPA (ريال)" in out
+    assert "(CPA) 38.46 ريال" in strip_marks(out) and "CPA (ريال)" in out
     confident = perf.analyse([row("A", 500, 200), row("B", 500, 200)])
-    assert perf_text._score_line(confident, "ar").endswith("(ممتاز)") or "أولي" not in perf_text._score_line(confident, "ar")
+    assert "أولي" not in perf_text._score_line(confident, "ar")
 
 
 def test_join_names_arabic_style():
@@ -159,7 +159,7 @@ def test_join_names_arabic_style():
 
 
 @pytest.mark.parametrize("code, word", [("SAR", "ريال"), ("AED", "درهم"), ("EGP", "جنيه"), ("USD", "دولار"),
-                                       ("KWD", "دينار"), ("QAR", "ريال قطري"), ("GBP", "GBP")])
+                                       ("KWD", "دينار كويتي"), ("QAR", "ريال قطري"), ("GBP", "GBP")])
 def test_currency_words_follow_amount(code, word):
     assert _money(3500, code, "ar") == f"3,500.00 {word}"
     assert _money(3500, code) == f"3,500.00 {code}"  # English unchanged
@@ -202,9 +202,10 @@ def test_queue_ar_client_part_has_no_english_jargon_and_operator_block_holds_int
         assert leak not in client, leak
     for internal in ("إشارات تمت معالجتها", "عمليات تشغيل للمحرك", "موجزات محتوى", "آخر تشغيل للمحرك"):
         assert internal not in client and internal in operator
-    assert "مهمة (يدوي): Fix KSA bidding" in client and "المسؤول: يدوي" in client
+    assert "مهمة (يدوي): Fix KSA bidding" in strip_marks(client) and "المسؤول: يدوي" in client
     assert "لا توجد قرارات معلقة." not in client
-    assert "مراقبة الإعلانات (لا يوجد تقرير محفوظ بعد)" in client
+    assert "الخطوة التالية" not in client and "المشغّل: راجع" not in client
+    assert "مراقبة الإعلانات (لا يوجد تقرير محفوظ بعد)" in operator and "المشغّل: راجع القرارات" in operator
 
 
 def test_known_internal_names_are_translated():
@@ -238,7 +239,7 @@ def test_draft_note_is_a_top_banner_and_cli_hints_are_operator_only():
 
 
 def test_basis_note_is_translated():
-    assert perf_text._basis_note("mobile_app_install", "ar") == ["المحتسب كنتيجة (عمود النتائج في Meta): تثبيتات التطبيق"]
+    assert perf_text._basis_note("mobile_app_install", "ar") == ["المحتسب كنتيجة (عمود النتائج في ميتا): تثبيتات التطبيق"]
     assert "leads" not in perf_text._basis_note("leads", "ar")[0]
 
 
@@ -253,3 +254,74 @@ def test_titles_use_hyphen_and_weekly_label(monkeypatch, tmp_path, capsys):
 
 def test_decision_text_skips_markdown_headings():
     assert report._text_lines({"_body": "## Summary\n\nCPA doubled on KSA\nmore"}) == ["CPA doubled on KSA", "more"]
+
+
+# --- council D fixes ----------------------------------------------------------------------------
+@pytest.mark.parametrize("basis, word", [
+    ("onsite_conversion", "التحويلات داخل ميتا"), ("onsite_conversion.lead_grouped", "العملاء المحتملون"),
+    ("actions:onsite_conversion.lead_grouped", "العملاء المحتملون"), ("lead", "العملاء المحتملون"),
+    ("messaging_conversation_started_7d", "المحادثات المبدوءة"), ("purchase", "عمليات الشراء"),
+    ("omni_purchase", "عمليات الشراء"), ("link_click", "نقرات الرابط"), ("weird_new_key", "غير محدد")])
+def test_basis_note_maps_real_meta_indicators_never_raw_english(basis, word):
+    note = perf_text._basis_note(basis, "ar")[0]
+    assert note == f"المحتسب كنتيجة (عمود النتائج في ميتا): {word}"
+    assert not re.search(r"[A-Za-z]", note)
+
+
+def test_no_unisolated_cpa_ctr_in_arabic_sentences():
+    a = perf.analyse([row("Gamma", 500, 60), row("B", 300, 6, clicks=3000), row("C", 200, 0)])
+    acts = perf_text.build_actions(a, "ar", "KWD")
+    text = strip_marks("\n".join(x for v in acts.values() for x in v))
+    assert "تكلفة التحويل" in text and "CPA" not in text and "CTR" not in text
+    assert "(الآن تكلفة التحويل" in text
+    assert "راجع نسبة النقر" in perf_text.T["ar"]["test_ctr"] and "CTR" not in perf_text.T["ar"]["test_ctr"]
+    out = perf_text.format_report("Acme", "d", a, "KWD", "ar")
+    assert "دينار كويتي" in out and "حصة الإنفاق" in out and "| النسبة |" not in out
+    assert "⁨CPA⁩" in out
+
+
+def test_loop_names_are_translated_and_unknown_ones_isolated(monkeypatch, tmp_path, capsys):
+    expected = {"report": "التقرير", "audit": "التدقيق", "campaigns-import": "استيراد الحملات",
+                "season-plan": "خطة المواسم", "leads-score": "تقييم العملاء المحتملين", "forecast": "التوقعات",
+                "diagnose": "التشخيص", "competitive-audit": "تدقيق المنافسين", "campaigns-pull": "سحب الحملات",
+                "campaigns-pause": "إيقاف الحملات", "campaigns-optimize": "تحسين الحملات",
+                "campaigns-budget": "ميزانية الحملات"}
+    assert {k: report._ar_name(k) for k in expected} == expected
+    t = queue_tenant(monkeypatch, tmp_path)
+    assert report.run(t, {"lang": "ar"}) == 0
+    operator = capsys.readouterr().out.split("## للمشغّل فقط")[1]
+    assert "· report" not in operator and "· audit" not in operator
+
+
+def test_fractional_conversions_consistent_everywhere():
+    assert perf_text.fmt_num(3) == "3" and perf_text.fmt_num(0.4) == "0.4" and perf_text.fmt_num(0.04) == "0.04"
+    assert perf_text.fmt_num(0.001) == "<0.01"
+    assert ar_count(0.04, "تحويل") == "0.04 تحويلات"
+    a = perf.analyse([row("A", 100, 0.4)])
+    out = perf_text.format_report("Acme", "d", a, "USD", "ar")
+    assert "وحققنا 0.4 تحويلات" in out and "| التحويلات | 0.4 |" in out
+    assert re.search(r"\| 100% \| 0\.4 \|", out)
+    assert "• التحويلات: 0.4" in perf_text.format_whatsapp("Acme", "d", a, "USD", "ar")
+    whole = perf.analyse([row("A", 100, 5)])
+    assert "| التحويلات | 5 |" in perf_text.format_report("Acme", "d", whole, "USD", "ar")
+
+
+def test_rtl_blank_lines_around_every_table_and_list():
+    a = perf.analyse([row("A", 500, 50), row("B", 300, 6), row("C", 200, 0)])
+    lines = perf_text.format_report("Acme", "d", a, "USD", "ar").splitlines()
+    for i, ln in enumerate(lines):
+        kind = perf_text._block_kind(ln) if ln else "text"
+        if kind == "text":
+            continue
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(lines) and lines[j]:
+                assert perf_text._block_kind(lines[j]) == kind, (ln, lines[j])
+    out = "\n".join(lines)
+    assert "**افعل اليوم:**\n\n- " in out and "\n\n**اختبر هذا الأسبوع:**\n\n- " in out and "\n\n## الحملات\n\n| " in out
+
+
+def test_queue_report_blank_lines_and_isolated_decisions(monkeypatch, tmp_path, capsys):
+    out = ar_report(monkeypatch, tmp_path, capsys, decisions=2)
+    assert "## الأرقام (7 أيام)\n\n| المؤشر" in out
+    assert "\n\n## قرارات مطلوبة\n\n- " in out and "\n\n---\n" in out
+    assert "- ⁨CPA doubled on KSA⁩ - المسؤول: يدوي" in out

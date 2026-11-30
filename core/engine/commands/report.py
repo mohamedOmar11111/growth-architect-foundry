@@ -33,7 +33,11 @@ PERIOD_DAYS = {"week": 7, "month": 30}
 NAMES_AR = {"operator": "المشغّل", "manual": "يدوي", "ad-intel": "مراقبة الإعلانات", "meta-ads": "إعلانات ميتا",
             "social-calendar": "جدول النشر", "content-engine": "محرك المحتوى", "creative-brief": "موجز الإبداع",
             "lead-qualify": "تأهيل العملاء المحتملين", "command-chase": "متابعة الأوامر", "ads": "الإعلانات",
-            "content": "المحتوى", "seo": "تحسين محركات البحث", "tracking": "التتبع", "sales": "المبيعات", "agent": "الوكيل"}
+            "content": "المحتوى", "seo": "تحسين محركات البحث", "tracking": "التتبع", "sales": "المبيعات", "agent": "الوكيل",
+            "report": "التقرير", "audit": "التدقيق", "campaigns-import": "استيراد الحملات", "season-plan": "خطة المواسم",
+            "leads-score": "تقييم العملاء المحتملين", "forecast": "التوقعات", "diagnose": "التشخيص",
+            "competitive-audit": "تدقيق المنافسين", "campaigns-pull": "سحب الحملات", "campaigns-pause": "إيقاف الحملات",
+            "campaigns-optimize": "تحسين الحملات", "campaigns-budget": "ميزانية الحملات"}
 
 
 def _text_lines(item: dict) -> list[str]:
@@ -154,7 +158,7 @@ def build_report_data(snap: dict, days: int, lang: str = "en") -> dict:
     for sig in snap["high_unprocessed"]:
         body_lines = _text_lines(sig)
         decisions.append({
-            "what": body_lines[0][:120] if body_lines else sig["_path"].name,
+            "what": (isolate(body_lines[0][:120]) if lang == "ar" else body_lines[0][:120]) if body_lines else sig["_path"].name,
             "owner": _ar_name(sig.get("source", "operator")) if lang == "ar" else sig.get("source", "operator"),
             "ref": sig["_path"].name,
         })
@@ -164,7 +168,7 @@ def build_report_data(snap: dict, days: int, lang: str = "en") -> dict:
             first = body_lines[0][:100] if body_lines else task["_path"].name
             domain = task.get("domain", "manual")
             decisions.append({
-                "what": f"مهمة ({_ar_name(domain)}): {first}" if lang == "ar" else f"Task: {domain} — {first}",
+                "what": f"مهمة ({_ar_name(domain)}): {isolate(first)}" if lang == "ar" else f"Task: {domain} — {first}",
                 "owner": _ar_name(task.get("owner", "operator")) if lang == "ar" else str(task.get("owner", "operator")),
                 "ref": task["_path"].name,
             })
@@ -214,18 +218,17 @@ def _format_report_ar(tenant: TenantContext, snap: dict, data: dict, period: str
 
     lines += ["", s["decisions"]]
     lines += ([f"- {d['what']} - {s['owner']}: {d['owner']}" for d in decisions[:8]] if decisions else [s["no_decisions"]])
-    lines += ["", s["next_up"], "- " + s["next_up_line"].format(operator=operator)]
-    if not snap["ad_report"]:
-        lines.append(f"- {s['pending_ad']}")
+    pending = [f"- {s['pending_ad']}"] if not snap["ad_report"] else []
     if snap["content"]["briefs"] and not snap["content"]["calendar"]:
-        lines.append(f"- {s['pending_social']}")
+        pending.append(f"- {s['pending_social']}")
     lines += ["", "---", s["footer"], "", s["operator_head"],
+              "- " + s["next_up_line"].format(operator=operator), *pending,
               "- " + s["last_run"].format(last_run=_ar_last_run(snap, s)),
               f"- {s['m_signals_processed']}: {data['signals_processed']}", f"- {s['m_briefs_drafted']}: {data['briefs']}",
               f"- {s['m_engine_runs']}: {data['engine_runs']}"]
     if decisions:
         lines.append("- " + s["refs"].format(refs="، ".join(f"`{d['ref']}`" for d in decisions[:8])))
-    lines += [f"- {e['when'].strftime('%Y-%m-%d %H:%M')} · {_ar_name(e['loop'])}" for e in data["entries"]] or [f"- {s['no_done']}"]
+    lines += [f"- {e['when'].strftime('%Y-%m-%d %H:%M')} · {isolate(_ar_name(e['loop']))}" for e in data["entries"]] or [f"- {s['no_done']}"]
     return rtl_document(lines)
 
 
