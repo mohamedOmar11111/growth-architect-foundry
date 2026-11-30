@@ -307,7 +307,10 @@ def check_lang(opts: dict | None) -> int | None:
 
 
 def source_line(snap: dict) -> str:
-    """First line of audit/diagnose output: which data this reading is based on."""
+    """First line of audit/diagnose output: which data this reading is based on.
+
+    Output contract: line 1 of `account audit` / `account diagnose` is this 'Using ...' line; the
+    '# Client' header moved to line 2 (integrator: note in CHANGELOG)."""
     ad = snap["ad_report"]
     if ad is None:
         return "Using no ad data (nothing imported or pulled yet) — config and ops only"

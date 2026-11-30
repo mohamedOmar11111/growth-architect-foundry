@@ -147,21 +147,21 @@ def test_nonexistent_client_gets_helpful_message(acme):
 
 def test_case_mismatch_still_refused_with_security_message(acme):
     r = run(acme, "account", "audit", "--client", "acme")
-    assert r.returncode == 1 and "must match the folder name exactly" in r.stderr
+    assert r.returncode == 2 and "must match the folder name exactly" in r.stderr
     assert "No client folder" not in r.stderr
 
 
 @pytest.mark.parametrize("name", ["../Acme", "..", "a\\b", str(Path("C:/Windows"))])
 def test_traversal_names_still_refused(acme, name):
     r = run(acme, "account", "audit", "--client", name)
-    assert r.returncode == 1 and "No client folder" not in r.stderr
+    assert r.returncode == 2 and "No client folder" not in r.stderr
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlink creation needs privileges on Windows")
 def test_symlinked_tenant_still_refused(acme):
     (acme / "02_Active_Clients" / "Link").symlink_to(acme / "02_Active_Clients" / "Acme", target_is_directory=True)
     r = run(acme, "account", "audit", "--client", "Link")
-    assert r.returncode == 1 and "must match the folder name exactly" in r.stderr
+    assert r.returncode == 2 and "must match the folder name exactly" in r.stderr
 
 
 # ── 6. workspace ───────────────────────────────────────────────────────────

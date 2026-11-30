@@ -71,8 +71,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import difflib
+import hashlib
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -184,6 +186,26 @@ def _resolve_module(module_name: str):
     return import_module(f"commands.{module_name}")
 
 
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a whole number (use e.g. --days 7)") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"must be greater than 0, got {value}")
+    return value
+
+
+def _margin_buffer(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a number (use e.g. --margin-buffer 1.2)") from None
+    if not math.isfinite(value) or value < 1.0:
+        raise argparse.ArgumentTypeError(f"must be a finite number >= 1.0, got {text}")
+    return value
+
+
 class _Parser(argparse.ArgumentParser):
     """One short error line instead of argparse's multi-line usage dump."""
 
@@ -229,6 +251,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--confirm", nargs="?", const=True, default=False,
                         help="Live writes: bare flag required (pause, budget). "
                              "Economics: confirmation rate, e.g. --confirm 0.85.")
+    parser.add_argument("--days", dest="days", type=_positive_int, default=None,
+                        help="Look-back window in days (whole number > 0) for forecasts.")
+    parser.add_argument("--margin-buffer", dest="margin_buffer", type=_margin_buffer, default=None,
+                        help="Safety multiplier >= 1.0 applied to break-even / lead-gen margins.")
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true",
+                        help="campaigns import: explain what the CSV contains and write nothing.")
     for flag in ("price", "cogs", "shipping", "fees", "deliver", "return-cost",
                  "spend", "orders", "aov", "ship-out", "cpa", "events",
                  "budget", "country", "basis", "deal-value", "qualify-rate",
@@ -429,7 +457,16 @@ def _open_tenant(name: str) -> tuple[TenantContext | None, int]:
         return TenantContext(name), 0
     except TenantConfigError as e:
         print(f"ERROR: {e}", file=sys.stderr)
-        return None, 1
+        return None, EXIT_USAGE if _client_name_refused(name) else EXIT_FAILURE
+
+
+def _client_name_refused(name: str) -> bool:
+    """True when `name` itself is unacceptable (path-like, '..', drive prefix, wrong case, symlink): a usage
+    error, exit 2. A well-formed name whose folder is missing or half-configured stays exit 1."""
+    if not name or any(c in name for c in "/\\:\x00") or name in (".", ".."):
+        return True
+    root = paths.CLIENTS_ROOT
+    return (root / name).is_symlink() or (root.is_dir() and name not in os.listdir(root))
 
 
 # ── audit-file: the one-shot path for a first-time user ────────────────────
@@ -446,8 +483,24 @@ def _written_path(output: str) -> str | None:
 
 
 def _client_name_for(src: Path) -> str:
-    name = re.sub(r"[^A-Za-z0-9_-]+", "_", src.stem).strip("_-")[:64].strip("_-")
-    return name or "Client"
+    """Tenant name for audit-file when --client is absent. Readable ASCII stems stay readable; an empty,
+    non-ASCII, dot-led or truncated stem would collapse different customers into one tenant, so those
+    become Client_<8-hex hash of the file name>. Windows-reserved stems (CON, AUX, ...) get '_file'."""
+    from commands.setup import RESERVED  # noqa: PLC0415
+
+    stem = src.stem
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_-")
+    if not name or not stem.isascii() or stem.startswith(".") or len(name) > 64:
+        return "Client_" + hashlib.sha1(src.name.encode("utf-8")).hexdigest()[:8]
+    return name + "_file" if name.upper() in RESERVED else name
+
+
+def _previous_source(tenant: TenantContext) -> str | None:
+    """File name of the tenant's current import, or None."""
+    from commands.state import collect_snapshot  # noqa: PLC0415
+
+    ad = collect_snapshot(tenant)["ad_report"]
+    return (ad.get("source_file") or ad["path"].name) if ad and ad.get("source") == "csv" else None
 
 
 def _audit_file(args: argparse.Namespace, extra: dict) -> int:
@@ -468,7 +521,7 @@ def _audit_file(args: argparse.Namespace, extra: dict) -> int:
         print(f"ERROR: CSV file not found: {src}", file=sys.stderr)
         return EXIT_USAGE
     name = args.client or ("Sample" if args.sample else _client_name_for(src))
-    if "/" in name or "\\" in name or name in (".", ".."):
+    if any(c in name for c in "/\\:\x00") or name in (".", ".."):
         print("ERROR: --client must be a plain folder name (letters, digits, _ or -).", file=sys.stderr)
         return EXIT_USAGE
     stop = _workspace_gate(True)
@@ -484,6 +537,10 @@ def _audit_file(args: argparse.Namespace, extra: dict) -> int:
     if tenant is None:
         return code
 
+    previous = None if created else _previous_source(tenant)
+    if previous and previous != src.name:
+        print(f"WARNING: Client {name} already has an import from {previous}; "
+              "this run replaces it.", file=sys.stderr)
     code, _ = _quiet(campaigns.run, tenant, {"verb": "import", "file": str(src), "_extra": {}})
     if code:
         return code
@@ -507,6 +564,25 @@ def _audit_file(args: argparse.Namespace, extra: dict) -> int:
     print(f"WhatsApp: {results['whatsapp']}  ({lang})")
     print("These are DRAFTS: review before anything goes to a client.")
     extra["_data"] = {"client": name, "created": created, "verdict": verdict, **results}
+    return EXIT_OK
+
+
+def _import_dry_run(file_raw: str | None) -> int:
+    """`campaigns import --dry-run`: print csv_import.explain_export(path); touch nothing on disk."""
+    if not file_raw:
+        print("ERROR: --file <path.csv> is required for `campaigns import`.", file=sys.stderr)
+        return EXIT_USAGE
+    from commands import csv_import  # noqa: PLC0415
+    explain = getattr(csv_import, "explain_export", None)
+    if explain is None:
+        print("dry-run not available in this build", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        result = explain(Path(file_raw))
+    except (ValueError, OSError) as e:
+        print(f"ERROR: {Path(file_raw).name}: {e}", file=sys.stderr)
+        return EXIT_USAGE
+    print(result if isinstance(result, str) else json.dumps(result, indent=2, default=str, ensure_ascii=False))
     return EXIT_OK
 
 
@@ -535,6 +611,9 @@ def _execute(args: argparse.Namespace, extra: dict) -> int:
     spec = group_map.get(verb)
     if spec is None:
         return _usage_error(f"unknown verb \"{verb}\" for group \"{group}\".", group)
+
+    if args.dry_run and (group, verb) == ("campaigns", "import"):
+        return _import_dry_run(args.file)
 
     mod = _resolve_module(spec["module"])
 
@@ -565,6 +644,9 @@ def _execute(args: argparse.Namespace, extra: dict) -> int:
         "new_budget": args.new_budget,
         "confirm": args.confirm,
         "as_json": args.as_json,
+        "days": args.days,
+        "margin_buffer": args.margin_buffer,
+        "dry_run": args.dry_run,
         "verb": verb,
         "client": client,
     }
