@@ -61,7 +61,7 @@ def csv_workspace(tmp_path_factory):
     run("setup", "init")
     (ws / "export.csv").write_text(
         "Campaign name,Delivery,Results,Impressions,Clicks (all),Amount spent (USD)\n"
-        "KSA_Prospecting,active,52,50000,2500,500\nUAE_Retargeting,active,6,30000,600,300\n"
+        "KSA_Prospecting,active,52,50500,2500,500\nUAE_Retargeting,active,6,30000,600,300\n"
         "EGY_Broad,active,0,20000,100,200\n", encoding="utf-8")
     assert run("campaigns", "import", "--file", str(ws / "export.csv")).returncode == 0
     return run

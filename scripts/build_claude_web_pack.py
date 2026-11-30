@@ -10,6 +10,7 @@ CLAUDE_PLUGIN_ROOT, slash commands or hooks. The engine needs only the Python st
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import re
 import shutil
@@ -22,7 +23,18 @@ SKILL_NAME = "growth-architect-foundry"
 SKILL = REPO / "skills" / SKILL_NAME
 ENGINE_FILES = ("foundry.py", "LICENSE")
 ENGINE_DIRS = ("core/engine", "02_Active_Clients/Aurora_Skincare", "domain")
-SKIP = {"__pycache__", ".pytest_cache", ".env"}
+SKIP = {"__pycache__", ".pytest_cache", ".git", "hq.db", "budget-ledger.json", "04_Reports"}
+SKIP_GLOBS = (".env*", "*.pem", "*.key", "*.log", "*.pyc")
+
+
+def _excluded(path: Path) -> bool:
+    """True for secrets, runtime state and caches that must never ship in a pack."""
+    for part in path.parts:
+        if part in SKIP:
+            return True
+        if any(fnmatch.fnmatch(part, g) for g in SKIP_GLOBS) and part != ".env.example":
+            return True
+    return False
 DESCRIPTION_LIMIT = 1024  # Agent Skills spec
 
 HOME_BLOCK = re.compile(r"Foundry home \(the folder holding `foundry\.py`\): `@@FOUNDRY_HOME@@`\n.*?\n", re.S)
@@ -58,9 +70,10 @@ Turn on "Code execution and file creation" in Settings, Capabilities, or the ski
 
 def _copy_tree(src: Path, dst: Path) -> None:
     for path in sorted(src.rglob("*")):
-        if any(part in SKIP for part in path.parts) or path.suffix == ".pyc":
+        rel = path.relative_to(src)
+        if _excluded(rel):
             continue
-        target = dst / path.relative_to(src)
+        target = dst / rel
         if path.is_dir():
             target.mkdir(parents=True, exist_ok=True)
         else:
@@ -103,6 +116,8 @@ def build(out: Path) -> Path:
     manifest = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     manifest.pop("commands", None)  # slash commands call ${CLAUDE_PLUGIN_ROOT}; not used on the web
     (plugin_root / ".claude-plugin").mkdir(parents=True)
+    shutil.copytree(REPO / "hooks", plugin_root / "hooks",
+                    ignore=shutil.ignore_patterns("__pycache__"))  # manifest's hooks block points here
     (plugin_root / ".claude-plugin" / "plugin.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     _zip_dir(plugin_root, out / "foundry-plugin.zip")
 

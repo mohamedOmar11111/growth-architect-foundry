@@ -31,13 +31,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 
 # Last verified against official sources: 2026-10. Rates change — verify.
+# KW: Kuwait has no VAT in force (only Kuwait and Qatar have none in the GCC).
+# JO: 16% needs confirmation with the Jordanian tax authority.
 VAT_RATES = {
-    "SA": 0.15, "AE": 0.05, "KW": 0.05, "BH": 0.10, "OM": 0.05,
+    "SA": 0.15, "AE": 0.05, "KW": 0.00, "BH": 0.10, "OM": 0.05,
     "QA": 0.00, "EG": 0.14, "JO": 0.16, "MA": 0.20, "IQ": 0.00,
 }
+
+# Working target = break-even / MARGIN_BUFFER: a 20% safety margin. A heuristic,
+# not a law; override with --margin-buffer.
+MARGIN_BUFFER = 1.2
 
 # How many optimization events per week a platform needs to exit learning —
 # a heuristic shared across the industry, not a guarantee. Override with --events.
@@ -49,8 +56,26 @@ class CalcError(ValueError):
     rates outside 0-1). Surfaced as a clean message, not a traceback."""
 
 
+def _require_nonneg(**values: float | None) -> None:
+    """Reject negative, NaN or infinite money inputs with a clear message."""
+    for name, v in values.items():
+        if v is None:
+            continue
+        if not math.isfinite(v) or v < 0:
+            raise CalcError(f"{name.replace('_', '-')} must be a finite number >= 0, got {v}.")
+
+
+def _buffer(args: argparse.Namespace) -> float:
+    b = getattr(args, "margin_buffer", MARGIN_BUFFER)
+    if not math.isfinite(b) or b < 1.0:
+        raise CalcError(f"margin-buffer must be a finite number >= 1.0, got {b}.")
+    return b
+
+
 def _unit_economics(price: float, cogs: float, shipping: float, fees: float,
                     confirm: float, deliver: float, return_cost: float) -> dict:
+    _require_nonneg(price=price, cogs=cogs, shipping=shipping, fees=fees,
+                    return_cost=return_cost)
     if not 0 < confirm <= 1 or not 0 < deliver <= 1:
         raise CalcError("confirm and deliver must be in (0, 1] — they are rates.")
     delivered_rate = confirm * deliver
@@ -74,10 +99,13 @@ def _unit_economics(price: float, cogs: float, shipping: float, fees: float,
         "contribution_per_placed": contribution,
         "break_even_cpa": contribution,
         "break_even_roas": revenue / contribution,
+        # What Meta/Google show: revenue is booked on PLACED orders.
+        "break_even_roas_placed": price / contribution,
     }
 
 
 def cmd_breakeven(args: argparse.Namespace) -> dict:
+    buffer = _buffer(args)
     unit = _unit_economics(args.price, args.cogs, args.shipping, args.fees,
                            args.confirm, args.deliver, args.return_cost)
     return {
@@ -89,15 +117,18 @@ def cmd_breakeven(args: argparse.Namespace) -> dict:
         "contribution_per_placed_order": unit["contribution_per_placed"],
         "break_even_cpa_per_placed_order": unit["break_even_cpa"],
         "break_even_roas": unit["break_even_roas"],
-        "working_target_cpa": unit["break_even_cpa"] / 1.2,
+        "break_even_roas_placed": unit["break_even_roas_placed"],
+        "margin_buffer": buffer,
+        "working_target_cpa": unit["break_even_cpa"] / buffer,
     }
 
 
 def cmd_cod(args: argparse.Namespace) -> dict:
     unit = _unit_economics(args.aov, args.cogs, args.ship_out, args.fees,
                            args.confirm, args.deliver, args.return_cost)
-    if args.spend < 0 or args.orders <= 0:
-        raise CalcError("spend must be >= 0 and orders must be > 0.")
+    _require_nonneg(spend=args.spend, orders=args.orders)
+    if args.orders < 1:
+        raise CalcError("orders must be at least 1 placed order.")
 
     delivered_orders = args.orders * unit["delivered_rate"]
     revenue = delivered_orders * args.aov
@@ -114,6 +145,7 @@ def cmd_cod(args: argparse.Namespace) -> dict:
         "break_even_cpa_per_placed_order": unit["break_even_cpa"],
         "gross_profit_after_ads": profit,
         "verdict": (
+            "no spend yet — nothing to judge" if args.spend == 0 else
             "profitable" if profit > 0 else
             "break-even" if profit == 0 else
             "losing money — cut spend before scaling anything"
@@ -122,6 +154,7 @@ def cmd_cod(args: argparse.Namespace) -> dict:
 
 
 def cmd_learning(args: argparse.Namespace) -> dict:
+    _require_nonneg(cpa=args.cpa, events=args.events)
     if args.cpa <= 0 or args.events <= 0:
         raise CalcError("cpa and events must both be > 0.")
     weekly = args.events * args.cpa
@@ -141,8 +174,7 @@ def cmd_vat(args: argparse.Namespace) -> dict:
             f"No VAT rate known for '{country}'. Known: {', '.join(sorted(VAT_RATES))}."
         )
     rate = VAT_RATES[country]
-    if args.budget < 0:
-        raise CalcError("budget must be >= 0.")
+    _require_nonneg(budget=args.budget)
     if args.basis == "inclusive":
         net = args.budget / (1 + rate)
         vat = args.budget - net
@@ -163,6 +195,8 @@ def cmd_vat(args: argparse.Namespace) -> dict:
 def cmd_leadgen(args: argparse.Namespace) -> dict:
     if not 0 < args.qualify_rate <= 1 or not 0 < args.close_rate <= 1:
         raise CalcError("qualify-rate and close-rate must be in (0, 1].")
+    _require_nonneg(deal_value=args.deal_value, cogs=args.cogs, spend=args.spend,
+                    leads=args.leads)
     if args.deal_value <= 0:
         raise CalcError("deal-value must be > 0.")
     contribution = args.deal_value - args.cogs
@@ -171,6 +205,7 @@ def cmd_leadgen(args: argparse.Namespace) -> dict:
             f"Contribution per closed deal is {contribution:.2f} — the unit "
             "economics lose money before any ad spend. No break-even exists."
         )
+    buffer = _buffer(args)
     lead_to_close_rate = args.qualify_rate * args.close_rate
     break_even_cpl = contribution * lead_to_close_rate
     break_even_cpql = contribution * args.close_rate
@@ -181,11 +216,12 @@ def cmd_leadgen(args: argparse.Namespace) -> dict:
         "contribution_per_deal": contribution,
         "break_even_cpl": break_even_cpl,
         "break_even_cpql": break_even_cpql,
-        "working_target_cpl": break_even_cpl / 1.2,
+        "working_target_cpl": break_even_cpl / buffer,
+        "margin_buffer": buffer,
     }
     if args.spend is not None and args.leads is not None:
-        if args.spend < 0 or args.leads <= 0:
-            raise CalcError("spend must be >= 0 and leads must be > 0.")
+        if args.leads < 1:
+            raise CalcError("leads must be at least 1.")
         closed_deals = args.leads * lead_to_close_rate
         revenue = closed_deals * args.deal_value
         non_ad_cost = closed_deals * args.cogs
@@ -198,6 +234,7 @@ def cmd_leadgen(args: argparse.Namespace) -> dict:
             "real_cpl": real_cpl,
             "gross_profit_after_ads": profit,
             "verdict": (
+                "no spend yet — nothing to judge" if args.spend == 0 else
                 "profitable" if profit > 0 else
                 "break-even" if profit == 0 else
                 "losing money — cut spend or improve lead qualification/closing"
@@ -221,8 +258,15 @@ def render_text(payload: dict) -> str:
             f"Contribution per placed order:      {_fmt(payload['contribution_per_placed_order'])}",
             "",
             f"BREAK-EVEN CPA (per placed order):  {_fmt(payload['break_even_cpa_per_placed_order'])}",
-            f"BREAK-EVEN ROAS:                    {payload['break_even_roas']:.4f}",
-            f"Working target CPA (break-even/1.2): {_fmt(payload['working_target_cpa'])}",
+            f"Break-even ROAS on delivered revenue: {payload['break_even_roas']:.4f}",
+            f"Break-even ROAS as your ad platform shows it (placed orders): "
+            f"{payload['break_even_roas_placed']:.4f}",
+            "Compare your Meta/Google dashboard ROAS with the placed-orders figure; "
+            "use the delivered figure only against revenue from delivered orders.",
+            f"Working target CPA: {_fmt(payload['working_target_cpa'])}",
+            f"(target CPA = break-even / {payload['margin_buffer']:g} (a "
+            f"{(payload['margin_buffer'] - 1) * 100:.0f}% safety margin, a heuristic "
+            "you can change with --margin-buffer))",
             "",
             "Assumptions: COGS+fees+shipping paid per delivered order; failed "
             "deliveries cost shipping + return cost; CPA billed per placed order.",
@@ -260,6 +304,8 @@ def render_text(payload: dict) -> str:
             f"Basis: budget treated as VAT-{payload['inputs']['basis']}. "
             "Rates last verified 2026-10 — verify before relying on them. "
             "Not tax advice.",
+            "Note: VAT on ad invoices is generally recoverable for VAT-registered "
+            "advertisers, so this split is informational.",
         ]
     elif cmd == "leadgen":
         lines += [
@@ -267,7 +313,7 @@ def render_text(payload: dict) -> str:
             f"Contribution per closed deal:         {_fmt(payload['contribution_per_deal'])}",
             f"BREAK-EVEN CPL (per raw lead):        {_fmt(payload['break_even_cpl'])}",
             f"BREAK-EVEN CPQL (per qualified lead): {_fmt(payload['break_even_cpql'])}",
-            f"Working target CPL (break-even/1.2):  {_fmt(payload['working_target_cpl'])}",
+            f"Working target CPL (break-even/{payload['margin_buffer']:g}): {_fmt(payload['working_target_cpl'])}",
         ]
         if "real_cpl" in payload:
             lines += [
@@ -303,6 +349,8 @@ def build_parser() -> argparse.ArgumentParser:
     be.add_argument("--deliver", type=float, default=1.0, help="Delivery rate on confirmed orders (0-1].")
     be.add_argument("--return-cost", type=float, default=0.0, dest="return_cost",
                     help="Return/failure cost per undelivered confirmed order.")
+    be.add_argument("--margin-buffer", type=float, default=MARGIN_BUFFER, dest="margin_buffer",
+                    help="Target CPA = break-even / this (default 1.2, finite, >= 1.0).")
     be.set_defaults(func=cmd_breakeven)
 
     cod = sub.add_parser("cod", parents=[common], help="Real ROAS and profit on a COD account.")
@@ -351,6 +399,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):   # a legacy Windows console (cp1252) must not garble or crash output
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

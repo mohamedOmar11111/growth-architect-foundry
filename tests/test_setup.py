@@ -35,7 +35,7 @@ def test_init_refuses_overwrite(tmp_path, setup_mod):
     assert setup_mod.cmd_init({"client": "Acme"}) == 1
 
 
-@pytest.mark.parametrize("bad", [None, "", "../evil", "a/b", "..", "/abs", "-x", "x" * 65])
+@pytest.mark.parametrize("bad", [None, "", "../evil", "a/b", "..", "/abs", "-x", "x" * 65, "Acme\n"])
 def test_init_rejects_unsafe_names(tmp_path, setup_mod, bad):
     assert setup_mod.cmd_init({"client": bad}) == 2
     assert not (tmp_path / "02_Active_Clients").exists()

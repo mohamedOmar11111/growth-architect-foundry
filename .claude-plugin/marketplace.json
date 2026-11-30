@@ -6,7 +6,7 @@
     {
       "name": "foundry",
       "source": "./",
-      "description": "Deterministic growth commands for agencies: audit, diagnose, report, media math, live Google/Meta ops with safety gates.",
+      "description": "Growth commands for agencies (the audit, report and calculator ones deterministic): audit, diagnose, report, media math, live Google/Meta ops with safety gates.",
       "version": "1.5.0",
       "category": "marketing",
       "keywords": ["ads", "agency", "google-ads", "meta-ads"]

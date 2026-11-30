@@ -17,13 +17,13 @@ from typing import Any
 
 from tenant import TenantContext
 from commands.csv_import import parse_export
-from utils import append_log, sanitize_text
+from utils import FENCE_NOTE, append_log, fence, sanitize_text
 from commands.state import collect_snapshot, _to_number
 
 
 def _format_list(rows: list[dict[str, Any]]) -> str:
     lines = [
-        "## Campaign List",
+        "## Campaign List", FENCE_NOTE,
         "| Campaign | Status | Budget | Spend | Impr. | Clicks | CTR | Conversions | CPA |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
@@ -31,7 +31,7 @@ def _format_list(rows: list[dict[str, Any]]) -> str:
         cpa = f"{r['cpa']:.2f}" if r["cpa"] is not None else "—"
         budget = f"{r['daily_budget']:.2f}" if r["daily_budget"] is not None else "—"
         lines.append(
-            f"| {r['name']} | {r['status']} | {budget} | "
+            f"| {fence(r['name'])} | {r['status']} | {budget} | "
             f"{r['cost']:.2f} | {r['impressions']:,.0f} | {r['clicks']:,.0f} | "
             f"{r['ctr']:.2f}% | {r['conversions']:.0f} | {cpa} |"
         )
@@ -41,7 +41,7 @@ def _format_list(rows: list[dict[str, Any]]) -> str:
 def _format_status(rows: list[dict[str, Any]]) -> str:
     buckets: dict[str, list[str]] = {"live": [], "paused": [], "zero-spend": [], "low-spend": []}
     for r in rows:
-        name = r["name"]
+        name = fence(r["name"])
         if r["status"] == "PAUSED":
             buckets["paused"].append(name)
         elif r["cost"] == 0:
@@ -67,7 +67,7 @@ def _format_compare(rows: list[dict[str, Any]]) -> str:
     best_ctr = max(rows, key=lambda r: r["ctr"] or 0)
     best_cpa = min((r for r in rows if r["cpa"] is not None), key=lambda r: r["cpa"], default=None)
     lines = [
-        "## Side-by-Side Comparison",
+        "## Side-by-Side Comparison", FENCE_NOTE,
         "| Campaign | CTR | CPA | Conv. | Cost | Verdict |",
         "|---|---|---|---|---|---|",
     ]
@@ -78,7 +78,7 @@ def _format_compare(rows: list[dict[str, Any]]) -> str:
             verdict += "best CTR "
         if r == best_cpa:
             verdict += "best CPA"
-        lines.append(f"| {r['name']} | {r['ctr']:.2f}% | {cpa} | {r['conversions']:.0f} | {r['cost']:.2f} | {verdict.strip() or '—'} |")
+        lines.append(f"| {fence(r['name'])} | {r['ctr']:.2f}% | {cpa} | {r['conversions']:.0f} | {r['cost']:.2f} | {verdict.strip() or '—'} |")
     return "\n".join(lines)
 
 
@@ -100,12 +100,16 @@ def _cmd_import(tenant: TenantContext, opts: dict, now) -> int:
     rows = parsed["rows"]
     warnings = parsed["warnings"]
     currency = parsed["currency"]
+    trusted, reasons = parsed["totals_trusted"], parsed["totals_reasons"]
+    has_revenue = parsed["has_revenue"]
 
     lines = [
         f"# {tenant.name} — Imported Ad Report — {now.strftime('%Y-%m-%d %H:%M')}",
+        FENCE_NOTE,
         "",
         f"Scope: imported from `{csv_path.name}` ({len(rows)} campaign(s)), "
         f"currency {currency or 'not stated in the file'}, period {parsed['period'] or 'as exported'}. Read-only.",
+        f"Totals trusted: {'yes' if trusted else 'no (' + '; '.join(reasons) + ')'}",
         "",
         "## Import warnings",
         *([f"- {w}" for w in warnings] or ["None."]),
@@ -116,16 +120,16 @@ def _cmd_import(tenant: TenantContext, opts: dict, now) -> int:
         "",
         "## Campaign Summary (period as exported)",
         "| Campaign | Status | Daily Budget | Today's Spend | Impr. | Clicks | "
-        "CTR | Cost | Conversions | CPA |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "CTR | Cost | Conversions | CPA |" + (" Revenue |" if has_revenue else ""),
+        "|---|---|---|---|---|---|---|---|---|---|" + ("---|" if has_revenue else ""),
     ]
     for r in rows:
         cpa_str = f"{r['cpa']:.2f}" if r["cpa"] is not None else "—"
         lines.append(
-            f"| {r['name']} | {r['status']} | {r['budget']:.2f} | "
+            f"| {fence(r['name'])} | {r['status']} | {r['budget']:.2f} | "
             f"{r['today_cost']:.2f} | {r['impressions']:,} | "
             f"{r['clicks']:,} | {r['ctr']:.2f}% | {r['cost']:.2f} | "
-            f"{r['conversions']:.2f} | {cpa_str} |"
+            f"{r['conversions']:.2f} | {cpa_str} |" + (f" {r['revenue']:.2f} |" if has_revenue else "")
         )
     report = "\n".join(lines)
     report_path = tenant.reports_dir / f"{now.strftime('%Y-%m-%d-%H')}-ad-intel-report.md"
@@ -136,6 +140,8 @@ def _cmd_import(tenant: TenantContext, opts: dict, now) -> int:
         "total_conversions": sum(r["conversions"] for r in rows),
         "currency": currency,
         "warnings": warnings,
+        "totals_trusted": trusted,
+        "totals_reasons": reasons,
     }
     print(report)
     print(f"\n[{tenant.name}] campaigns import: report written -> {report_path}")

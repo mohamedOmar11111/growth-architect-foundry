@@ -33,7 +33,7 @@ from pathlib import Path
 from tenant import TenantContext
 from tasks import write_task
 from utils import append_log
-from agent_shim import resolve_provider, _load_root_env, PROVIDERS, AgentShimError
+from agent_shim import resolve_provider, _load_root_env, PROVIDERS, AgentShimError, build_tenant_block
 
 from paths import ENGINE_ROOT  # noqa: E402
 IMAGE_PROMPT_AGENT = ENGINE_ROOT / "01_Context_Vault" / "Agents" / "design" / "design-image-prompt-engineer.md"
@@ -59,7 +59,6 @@ def _build_prompt_request(tenant: TenantContext, brief_text: str, framework: str
     system = (
         f"{framework}\n\n"
         f"---\n"
-        f"# Tenant Brand Voice\n{tenant.claude_md}\n\n{tenant.strategy_md}\n\n"
         f"---\n"
         "You are producing image AND video generation prompts for the content "
         "brief below, following the Image Prompt Engineer framework above "
@@ -71,7 +70,11 @@ def _build_prompt_request(tenant: TenantContext, brief_text: str, framework: str
         "Ground every detail in the brief's actual content — no invented "
         "product claims beyond what the brief states."
     )
-    user = f"# Source Content Brief\n{brief_text}\n\nProduce the image prompt and video concept now."
+    # Tenant files are untrusted: fenced in the USER turn, never the system prompt.
+    user = (
+        f"# Tenant Brand Voice\n{build_tenant_block(tenant.name, tenant.root)}\n\n"
+        f"# Source Content Brief\n{brief_text}\n\nProduce the image prompt and video concept now."
+    )
     return system, user
 
 

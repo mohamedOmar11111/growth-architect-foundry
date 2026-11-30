@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from utils import fence
+
 WASTE_CPA_MULTIPLE = 2.0       # spent more than 2 CPAs with no conversion
 LOSER_VS_REFERENCE = 1.5       # CPA 50% above reference (blended CPA, or target when given)
 LOSER_VS_TARGET = 1.2          # same tolerance diagnose.py uses
@@ -99,7 +101,7 @@ def _finding(layer: str, finding: str, evidence: str, confidence: str, likelihoo
 
 
 def _names(rows: list[dict[str, Any]], limit: int = 3) -> str:
-    shown = ", ".join(r["name"] for r in rows[:limit])
+    shown = ", ".join(fence(r["name"]) for r in rows[:limit])
     return shown + (f" (+{len(rows) - limit} more)" if len(rows) > limit else "")
 
 
@@ -135,7 +137,7 @@ def _findings(totals: dict[str, Any], by_role: dict[str, list], rows: list[dict[
     top = max(rows, key=lambda r: r["cost"])
     if len(rows) > 1 and top["cost"] / spend > CONCENTRATION_RISK:
         out.append(_finding(
-            "Spend concentration", f"{top['name']} takes {top['cost'] / spend:.0%} of spend: one campaign carries the account.",
+            "Spend concentration", f"{fence(top['name'])} takes {top['cost'] / spend:.0%} of spend: one campaign carries the account.",
             f"{top['cost']:,.2f} of {spend:,.2f}", "confirmed by data", "medium",
             "Keep it, but start a second campaign with a different angle so one fatigue curve cannot sink the account"))
     if by_role["thin"] and len(by_role["thin"]) >= len(rows) / 2:

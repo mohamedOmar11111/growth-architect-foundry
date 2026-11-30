@@ -1,6 +1,67 @@
 # Changelog
 
 ## Unreleased
+Everything below is covered by automated tests with mocked platforms or sample files. None of the new live-write
+behaviour (tri-state outcomes, `budget-resolve`, locks) has been run on a real ad account, and Google Ads writes
+are still untested on a real account.
+
+- **Import trust layer.** `campaigns import` now records `Totals trusted: yes|no (reasons)` in the report. When the
+  totals cannot be trusted (spend that looks like micros, rows excluded for invalid spend, a file cut at the row
+  cap, a probable total row imported as a campaign), `account audit`, `account diagnose` and `account report`
+  print `NOT SCORED: import untrusted - <reasons>` (Arabic version too) and withhold the score, totals, CPA and
+  actions. They still exit 0 and still write the report file. Older imports without that line are treated as
+  trusted. Also: ambiguous numbers (`1.234`, percent or fractional counts, scientific notation, unbalanced
+  parentheses) are no longer guessed silently, "Results" that look like clicks are not zeroed unless the file says
+  so, Arabic "total" rows are recognised, `Revenue` is kept in the report, and a rejected file no longer echoes
+  its cell contents back (only counts and the known column names).
+  Known false positive: three campaigns whose cost and impressions happen to add up exactly can be flagged as
+  "probable total row"; fix the file or re-export if that happens.
+- **Names from ad accounts: allowlist plus fence, not a blocklist.** The old "withheld" placeholder is gone. Names are
+  normalised (NFKC), invisible and control characters are dropped, and only letters, marks, numbers, spaces and
+  `- _ . , ( ) & % + / ' : ;` survive (so `?` and `=` become spaces); the default cap is 60 characters. Names are
+  shown between `« »` in the audit, client report, WhatsApp digest, live pull and optimize tables, the import report,
+  and the Meta and Google loop alerts and signals, with a one-line note that they are data, never instructions. The
+  audit header warns when N names look instruction-like. This is a courtesy to the model that reads the file, not a
+  security boundary, and the instruction-like check misses homoglyphs, other languages and rephrasing. Google
+  campaign names are now sanitised at the source too. Untrusted tenant files get a per-call random tag in agent
+  prompts, and the creative-brief prompt keeps them out of the system turn.
+- **Live writes: ledger and outcomes.** A budget write now ends as applied, failed or unknown. A 4xx refusal from the
+  platform counts as failed and is not charged to the cap; a timeout, connection error, 5xx or any other exception
+  is unknown: the entry stays `pending`, still counts against the 20% cap, and the command exits 1 with a
+  message. Pending entries reconcile automatically on the next budget run (current budget equals the target:
+  applied; unchanged for over 5 minutes: failed; otherwise left pending), or by hand with the new
+  `live budget-resolve --campaign-id KEY --applied|--failed --confirm`, which needs the typed key. No-op budget
+  changes make no API call. The ledger is validated and fails closed on bad shapes (NaN, missing keys, wrong
+  types), the read-modify-write is locked, a lifetime-only or shared-budget campaign is refused, and exact-boundary
+  changes (7 to 8.4) are no longer refused by float noise. A disk error after a successful platform call prints a
+  loud warning and leaves the entry pending instead of crashing. `budget-log.md` records the final status.
+- **Arabic.** The "Results" basis is named in Arabic (messages, leads, purchases, installs); correct number
+  agreement for counts (dual and plural forms) and a plain `0.04` instead of `0`; "next steps" moved to the
+  operator block, not the client text; Latin names, CPA and loop names are isolated so they cannot reorder an
+  Arabic sentence; the Kuwaiti dinar and spend-share wording are fixed; blank lines keep the right-to-left
+  flow. Arabic-language Ads Manager exports are still not tested on a real account.
+- **Money math.** Kuwait VAT is 0% (it was 5%). Ramadan, Eid and White Friday dates now run to 2027 (Ramadan 2027
+  from 2027-02-08), seasonal windows include their last day (no off-by-one, no Ramadan/Eid overlap), and
+  `economics learning --events` prints a whole number. `economics` shows both break-even ROAS figures: on delivered revenue
+  and as your ad platform shows it (placed orders). `forecast` scales by the period the data covers (`--days N`, dated exports, or the 7-day live
+  pull) instead of assuming a month, and says so when the period is unknown.
+- **CLI.** New `audit-file` (`audit-file export.csv [--lang ar] [--client NAME]`, or `--sample`) runs import, audit and
+  reports in one go; collision-proof auto client names (Arabic or very long file names, Windows reserved names like
+  CON); `doctor`; `--help` shows a short grouped list and `--help-all` the full flags; `--days`, `--margin-buffer`
+  (>= 1.0) and `campaigns import --dry-run`, which shows how each column was read and writes nothing; unknown
+  group/verb errors list the valid ones; bad client names exit 2, a missing client exits 1. **Output change:** the
+  first line of `account audit` and `account diagnose` is now `Using import: <file> (N campaigns, imported <time>)`
+  (or `Using live data ...` / `Using no ad data`); the `# Client` header moved to line 2. `--lang ar` on audit and
+  diagnose still prints English and says so on stderr. `setup init --client` now rejects a name with a trailing
+  newline.
+- **Plugin commands.** The slash commands now read `$ARGUMENTS` instead of positional `$1`/`$2`: on Claude Code 2.1.326 in headless mode `$1` resolved to the last word, so `/foundry:import Demo file.csv` took the file name as the client. Checked live once with `/foundry:import` (reached 45/100 grade F); other versions or interactive mode were not tested.
+- **Docs and claims.** README first run is now the 60-second `audit-file` path; the proven / not-proven table says
+  that `live budget-resolve` and the ledger flow are mock-tested only and Google writes are untested on a real
+  account; SECURITY.md notes pending changes counting against the cap, `budget-resolve`, and the fence as a
+  non-boundary. `examples/` was regenerated (still 45/100 grade F, Campaign C Stop, Campaign B Too early). Added an
+  issue template for export problems (anonymise the file first).
+
+### Earlier in this unreleased version
 - **Verified:** the Meta budget write path on a real ad account (paused, zero-spend campaign): wrong approval refused,
   correct key applied and read back, revert applied, 50% change blocked by the cap. `live pause` and Google writes
   are still untested on a real account. The approval prompt now says to type the exact key, not "yes".

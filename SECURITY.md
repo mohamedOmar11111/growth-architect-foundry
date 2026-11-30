@@ -28,3 +28,18 @@ Only the latest release (see CHANGELOG.md) receives security fixes.
   Not yet run on a real account: `live pause` and every Google Ads write.
 - The engine runs locally and sends no telemetry. `core/engine/agent_shim.py` is the only part that
   calls an LLM provider, and only when you configure a key.
+
+## Threat model and honest limits
+Red-team review 2026-11-28; fixes tracked in the CHANGELOG.
+
+- **The typed key gate stops accidents and agents without a terminal.** An agent that attaches a
+  pseudo-terminal can answer, because the prompt prints the key. Keep your agent's own permission prompts on.
+- **Tokens are stored in plaintext** in the client's `.env`. A shell-capable agent can read them and call the
+  platform API directly, bypassing Foundry's gate and cap. Give agent sessions a READ-ONLY token. Keep the
+  write-scoped token to yourself, and run `live` writes yourself in a separate terminal.
+- **The 20% ledger lives in the workspace.** Anything with write access to the workspace can edit it.
+- **A timeout leaves a budget change `pending`, and it still counts against the 20% cap.** Check the ad account,
+  then settle it with `live budget-resolve --campaign-id KEY --applied|--failed --confirm` (needs the typed key too).
+- **Campaign names and client files are untrusted input.** Foundry sanitises them, and names from ad accounts are
+  fenced as data (`« »`) in reports, alerts and signals. That is a courtesy to the model reading them, not a security boundary.
+- **Never put real client names, tokens or personal data in public issues.** Anonymise exports first.

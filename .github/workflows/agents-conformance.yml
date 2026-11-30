@@ -22,8 +22,8 @@ jobs:
       with:
         node-version: "22"
     - name: Install agent CLIs
-      run: npm install -g opencode-ai @openai/codex
+      run: npm install -g opencode-ai@1.19.6 @openai/codex@0.172.0
     - name: Install Foundry deps
-      run: python -m pip install -r requirements.txt
+      run: python -m pip install -r requirements.lock
     - name: Conformance (L0 discovery)
       run: python scripts/agent_conformance.py --require

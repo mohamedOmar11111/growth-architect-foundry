@@ -1,23 +1,25 @@
 # Growth Architect Foundry
 
-> Multi-tenant agency growth engine with 31 deterministic commands. Not prompts pretending to be software.
+> Multi-tenant agency growth engine with 31 commands, the audit/report/calculator ones deterministic. Not prompts pretending to be software.
 
 ## What it is
-A Claude Code plugin and standalone CLI for marketing agencies. One kernel, unlimited clients. Every command is deterministic Python — same input, same output, every time. No LLM calls in the command layer; judgment work stays in the AI interface (skills and agents).
+A Claude Code plugin and standalone CLI for marketing agencies. One kernel, unlimited clients. The audit, report and calculator commands are deterministic Python: same input, same output. The only LLM call is the optional creative-brief loop / agent_shim.py, and only if you set an API key. Judgment work stays in the AI interface (skills and agents).
 
 ## Commands (31)
-Account: `audit`, `diagnose`, `report` (EN/AR)
-Economics: `calc breakeven`, `calc cod`, `calc learning`, `calc vat`
-Campaigns: `list`, `status`, `compare`
-Content: `pipeline`, `calendar`
-Tracking: `check`, `events`
-Leads: `score`
-Creative: `hooks`, `angles`
-Competitive: `audit`
-Seasonal: `plan`
-Forecast: `project`
-Ops: `status`, `cadence`
-Tenants: `list`
+Account: `account audit`, `account diagnose`, `account report` (EN/AR)
+Economics: `economics breakeven`, `economics cod`, `economics leadgen`, `economics learning`, `economics vat`
+Campaigns: `campaigns list`, `campaigns status`, `campaigns compare`, `campaigns import` (CSV export, no API)
+Live: `live pull`, `live optimize`, `live pause`, `live budget` (writes need a human typing the key)
+Content: `content pipeline`, `content calendar`
+Tracking: `tracking check`, `tracking events`
+Leads: `leads score`
+Creative: `creative hooks`, `creative angles`
+Competitive: `competitive audit`
+Season: `season plan`
+Forecast: `forecast project`
+Ops: `ops status`, `ops cadence`
+Tenants: `tenants list`
+Setup: `setup init`, `setup doctor`
 
 ## Installation
 Claude Code: `/plugin install foundry@growth-architect-foundry`
@@ -41,10 +43,9 @@ Standalone: `python foundry.py account audit --client Aurora_Skincare`
 
 ## Skills
 - [growth-architect-foundry](skills/growth-architect-foundry/SKILL.md) — the main router and command reference
-- [diagram-design](01_Context_Vault/Skills/diagram-design/SKILL.md) — 40 HTML/SVG diagram types
 
-## Agents (67)
-Full roster in [01_Context_Vault/Agents/](01_Context_Vault/Agents/) — marketing, engineering, design, product, testing, support, and specialized squads including the social media team.
+## Agents (6)
+Persona files read by the content loops, in [01_Context_Vault/Agents/](01_Context_Vault/Agents/): five social platform strategists and an image-prompt engineer.
 
 ## Content Vault
 - [Templates](templates/) — ASSET_TEMPLATE, CASE_STUDY_TEMPLATE, EXPERIMENT_LOG_TEMPLATE

@@ -85,6 +85,11 @@ def _to_number(cell: str) -> float | None:
         return None
 
 
+def _unfence(cell: str) -> str:
+    """Report tables fence campaign names as «name»; analysis works on the bare name (it fences again on output)."""
+    return cell[1:-1] if len(cell) > 1 and cell[0] == "«" and cell[-1] == "»" else cell
+
+
 def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     """The most recent ad report captured for this tenant (from ad-intel,
     meta-ads, or live pull), with its campaign table parsed into numbers.
@@ -112,12 +117,16 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     basis_name = basis.group(1) if basis else None
     level = re.search(r"Row level: ([a-z ]+)\.", text)
     period = re.search(r"period (\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2})", scope)
+    source_file = re.search(r"imported from `([^`]+)`", scope)
+    trust = re.search(r"^Totals trusted: (yes|no)(?: \((.*)\))?$", text, re.MULTILINE)
+    totals_trusted = trust is None or trust.group(1) == "yes"  # no line = an older import: keep trusting it
+    totals_reasons = [r.strip() for r in (trust.group(2) or "").split(";") if r.strip()] if trust else []
     # Results of one real conversion type (e.g. mobile_app_install) are trusted; mixed/unknown ones are not.
     from_results = basis_name in ("mixed", "unknown", "non_conversion")
     for line in text.splitlines():
         if not line.startswith("|"):
             continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
+        cells = [_unfence(c.strip()) for c in line.strip("|").split("|")]
         if len(cells) != 10 or cells[0] in ("Campaign", "Platform") or set(cells[0]) <= {"-", ":"}:
             continue
         if is_live_pull:
@@ -155,13 +164,18 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     return {
         "path": path,
         "source": "csv" if scope else "live",
+        "source_file": source_file.group(1) if source_file else None,
+        "report_time": _report_time(path),
         "currency": currency.group(1) if currency else None,
         "conversions_from_results": from_results,
         "conversions_basis": basis_name,
         "level": level.group(1) if level else "campaign",
         "period": period.group(1) if period else None,
+        "period_days": None if scope else LIVE_PULL_DAYS,   # live pulls query LAST_7_DAYS; recorded, not assumed
         "has_clicks": "clicks <-" in text or not scope,   # an export without a clicks column has unknown CTR, not 0%
         "age_days": _report_age_days(path),
+        "totals_trusted": totals_trusted,
+        "totals_reasons": totals_reasons,
         "rows": rows,
         "totals": {
             "cost": total_cost,
@@ -227,6 +241,7 @@ def config_status(env: dict[str, str]) -> dict[str, Any]:
 
 
 CSV_MODE_MAX_AGE_DAYS = 30
+LIVE_PULL_DAYS = 7  # live pulls query LAST_7_DAYS
 
 
 def _report_age_days(path: Path) -> int:
@@ -235,6 +250,12 @@ def _report_age_days(path: Path) -> int:
         return (datetime.date.today() - datetime.date.fromisoformat(path.name[:10])).days
     except ValueError:
         return 0
+
+
+def _report_time(path: Path) -> str:
+    """'YYYY-MM-DD HH:00' from the report's YYYY-MM-DD-HH filename prefix ('unknown time' if absent)."""
+    m = re.match(r"(\d{4}-\d{2}-\d{2})-(\d{2})", path.name)
+    return f"{m.group(1)} {m.group(2)}:00" if m else "unknown time"
 
 
 def resolve_target_cpa(tenant: TenantContext, opts: dict | None) -> float | None:
