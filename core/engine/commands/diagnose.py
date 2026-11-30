@@ -26,6 +26,7 @@ from tenant import TenantContext
 from utils import append_log
 from commands.state import collect_snapshot, resolve_target_cpa, TARGET_CPA_KEY
 from commands import perf
+from commands.audit import check_lang, source_line
 
 CTR_WEAK = 1.0
 CTR_ACCEPTABLE = 3.0
@@ -285,7 +286,11 @@ def format_diagnosis(tenant: TenantContext, snap: dict, diag: dict,
 
 
 def run(tenant: TenantContext, opts: dict | None = None) -> int:
+    bad = check_lang(opts)
+    if bad is not None:
+        return bad
     snap = collect_snapshot(tenant)
+    print(source_line(snap))
     target_cpa = resolve_target_cpa(tenant, opts)
     diag = build_diagnosis(snap, target_cpa)
     report = format_diagnosis(tenant, snap, diag, target_cpa)

@@ -17,6 +17,7 @@ the notes say exactly why.
 from __future__ import annotations
 
 import datetime
+import sys
 
 from tenant import TenantContext
 from utils import append_log
@@ -289,8 +290,43 @@ def _run_csv(tenant: TenantContext, opts: dict | None, snap: dict) -> int:
     return 0
 
 
+SUPPORTED_LANGS = ("en", "ar")
+ARABIC_HINT = ("Arabic is available for `account report`; audit/diagnose print English. "
+               "Use: account report --lang ar")
+
+
+def check_lang(opts: dict | None) -> int | None:
+    """Validate --lang for English-only commands. Returns an exit code to stop with, or None to continue."""
+    lang = str((opts or {}).get("lang") or "en").lower()
+    if lang not in SUPPORTED_LANGS:
+        print(f"ERROR: unsupported --lang '{lang}' — use 'en' or 'ar'.", file=sys.stderr)
+        return 2
+    if lang == "ar":
+        print(ARABIC_HINT, file=sys.stderr)
+    return None
+
+
+def source_line(snap: dict) -> str:
+    """First line of audit/diagnose output: which data this reading is based on.
+
+    Output contract: line 1 of `account audit` / `account diagnose` is this 'Using ...' line; the
+    '# Client' header moved to line 2 (integrator: note in CHANGELOG)."""
+    ad = snap["ad_report"]
+    if ad is None:
+        return "Using no ad data (nothing imported or pulled yet) — config and ops only"
+    stale = f" — STALE, {ad['age_days']} days old" if ad["age_days"] > 30 else ""
+    if ad["source"] == "csv":
+        return (f"Using import: {ad['source_file'] or ad['path'].name} "
+                f"({len(ad['rows'])} campaigns, imported {ad['report_time']}){stale}")
+    return f"Using live data pulled {ad['report_time']}{stale}"
+
+
 def run(tenant: TenantContext, opts: dict | None = None) -> int:
+    bad = check_lang(opts)
+    if bad is not None:
+        return bad
     snap = collect_snapshot(tenant)
+    print(source_line(snap))
     if snap["csv_mode"]:
         return _run_csv(tenant, opts, snap)
     audit = build_audit(snap)

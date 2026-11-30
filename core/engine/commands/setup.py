@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import platform
 import re
 import shutil
 import sys
+import tempfile
 
 from paths import CLIENTS_ROOT, ENGINE_ROOT, WORKSPACE
 
@@ -22,11 +24,11 @@ TEMPLATE_TENANT = ENGINE_ROOT / "02_Active_Clients" / "Aurora_Skincare"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 
-# (import name, pip name, needed for)
+# (import name, pip name, needed for) — all optional: the read-only commands run on the stdlib alone
 DEPENDENCIES = (
-    ("dotenv", "python-dotenv", "every command (tenant .env loading)"),
-    ("yaml", "pyyaml", "loops / config"),
-    ("requests", "requests", "Meta Ads + LLM shim"),
+    ("dotenv", "python-dotenv", "richer .env parsing (a built-in parser is used without it)"),
+    ("yaml", "pyyaml", "loops / config (optional)"),
+    ("requests", "requests", "live Meta Ads pulls (optional)"),
     ("google.ads.googleads", "google-ads", "Google Ads live operations (optional)"),
 )
 
@@ -70,12 +72,37 @@ def cmd_init(opts: dict) -> int:
     return 0
 
 
+_IMPORT_RE = re.compile(r"imported from `([^`]+)`")
+
+
+def _latest_import(client_dir) -> str:
+    """'name.csv (YYYY-MM-DD HH:00)' for the newest imported report, or 'no import yet'."""
+    reports = sorted((client_dir / "04_Reports").glob("*-ad-intel-report.md")) if (client_dir / "04_Reports").is_dir() else []
+    for path in reversed(reports):
+        match = _IMPORT_RE.search(path.read_text(encoding="utf-8", errors="replace"))
+        if match:
+            return f"{match.group(1)} ({path.name[:10]} {path.name[11:13]}:00)"
+    return "no import yet"
+
+
+def _workspace_state() -> str:
+    if not WORKSPACE.exists():
+        return f"does not exist yet (`setup init` or `audit-file` will create it; or: mkdir \"{WORKSPACE}\")"
+    try:
+        with tempfile.TemporaryFile(dir=WORKSPACE):
+            return "writable"
+    except OSError as exc:
+        return f"NOT writable ({exc.strerror or exc})"
+
+
 def cmd_doctor(opts: dict) -> int:  # pylint: disable=unused-argument
-    problems = 0
-    print(f"Foundry doctor\n  engine:    {ENGINE_ROOT}\n  workspace: {WORKSPACE}\n")
+    """Environment report. Exit 0 always, except Python < 3.10 (nothing else is fatal: deps are optional)."""
+    print("Foundry doctor")
+    print(f"  engine:    {ENGINE_ROOT}")
+    print(f"  workspace: {WORKSPACE}  [{_workspace_state()}]")
+    print(f"  platform:  {platform.platform()}\n")
 
     ok = sys.version_info >= (3, 10)
-    problems += not ok
     print(f"[{'ok' if ok else 'FAIL'}] Python {sys.version.split()[0]} (need >= 3.10)")
 
     for module, pip_name, purpose in DEPENDENCIES:
@@ -83,16 +110,16 @@ def cmd_doctor(opts: dict) -> int:  # pylint: disable=unused-argument
             found = importlib.util.find_spec(module) is not None
         except (ImportError, ValueError):
             found = False
-        optional = "optional" in purpose
-        print(f"[{'ok' if found else ('warn' if optional else 'FAIL')}] {pip_name} — {purpose}"
+        print(f"[{'ok' if found else 'warn'}] {pip_name} — {purpose}"
               + ("" if found else f"   -> pip install {pip_name}"))
-        problems += (not found) and not optional
 
     tenants = sorted(p.name for p in CLIENTS_ROOT.iterdir() if p.is_dir()) if CLIENTS_ROOT.is_dir() else []
     if tenants:
-        print(f"[ok] {len(tenants)} tenant(s): {', '.join(tenants)}")
+        print(f"[ok] {len(tenants)} client(s):")
+        for name in tenants:
+            print(f"       {name} — latest import: {_latest_import(CLIENTS_ROOT / name)}")
     else:
-        print("[warn] no tenants yet -> foundry setup init --client <Name>")
+        print("[warn] no clients yet -> python foundry.py audit-file --sample   (or: setup init --client <Name>)")
 
-    print("\nAll good." if not problems else f"\n{problems} problem(s) — fix the FAIL lines above.")
-    return 1 if problems else 0
+    print("\nAll good." if ok else "\nPython is too old — install Python 3.10 or newer.")
+    return 0 if ok else 1
