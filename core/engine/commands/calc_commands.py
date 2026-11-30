@@ -52,7 +52,13 @@ def _run_variant(opts: dict, func, required: list[str], optional: dict[str, obje
     if optional:
         for key, default in optional.items():
             val = opts.get(key)
-            ns_args[key] = float(val) if val is not None and isinstance(default, (int, float)) else (val if val is not None else default)
+            if val is not None and isinstance(default, int) and not isinstance(default, bool):
+                num = float(val)   # integer-typed options print as "50", not "50.0"
+                ns_args[key] = int(num) if num.is_integer() else num
+            elif val is not None and isinstance(default, float):
+                ns_args[key] = float(val)
+            else:
+                ns_args[key] = val if val is not None else default
 
     # Ensure func is present on namespace
     ns_args["func"] = func
@@ -73,6 +79,8 @@ def _run_variant(opts: dict, func, required: list[str], optional: dict[str, obje
 
 
 def cmd_breakeven(opts: dict) -> int:
+    # opts['margin_buffer'] is honoured here; the --margin-buffer CLI flag
+    # requires foundry.py parser flag added by slice G.
     return _run_variant(opts, calc.cmd_breakeven, ["price", "cogs"],
                         {"shipping": 0.0, "fees": 0.0, "confirm": 1.0,
                          "deliver": 1.0, "return_cost": 0.0,

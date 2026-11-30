@@ -160,6 +160,7 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
         "conversions_basis": basis_name,
         "level": level.group(1) if level else "campaign",
         "period": period.group(1) if period else None,
+        "period_days": None if scope else LIVE_PULL_DAYS,   # live pulls query LAST_7_DAYS; recorded, not assumed
         "has_clicks": "clicks <-" in text or not scope,   # an export without a clicks column has unknown CTR, not 0%
         "age_days": _report_age_days(path),
         "rows": rows,
@@ -227,6 +228,7 @@ def config_status(env: dict[str, str]) -> dict[str, Any]:
 
 
 CSV_MODE_MAX_AGE_DAYS = 30
+LIVE_PULL_DAYS = 7  # live pulls query LAST_7_DAYS
 
 
 def _report_age_days(path: Path) -> int:

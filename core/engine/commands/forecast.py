@@ -19,6 +19,7 @@ from commands.state import collect_snapshot
 
 
 MONTH_DAYS = 30
+# "--days N" requires foundry.py parser flag added by slice G (opts['days'] is honoured now).
 NO_PERIOD_MSG = ("Cannot forecast: the report period is unknown. "
                  "Re-import with a dated export or pass --days N.")
 LIVE_PULL_DAYS = 7  # live pulls query LAST_7_DAYS
@@ -42,6 +43,9 @@ def _report_days(ad: dict, opts: dict) -> int | None:
         except ValueError:
             return None
         return (b - a).days + 1 if b >= a else None
+    recorded = ad.get("period_days")
+    if recorded is not None:
+        return recorded if isinstance(recorded, int) and recorded >= 1 else None
     return LIVE_PULL_DAYS if ad.get("source") == "live" else None
 
 

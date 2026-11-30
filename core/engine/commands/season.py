@@ -31,7 +31,7 @@ SEASONS = [
      "KSA-specific — patriotic creative, localized offers, 2-week run."),
     ("UAE National Day 2026", datetime.date(2026, 12, 2), 3, 14,
      "UAE-specific — same pattern as Saudi National Day."),
-    ("Ramadan 2027" + MOON, datetime.date(2027, 2, 8), 30, 30,
+    ("Ramadan 2027" + MOON, datetime.date(2027, 2, 8), 29, 30,
      "Biggest MENA window — shift to evening/night scheduling, Arabic dialect "
      f"copy, food/gifting angles. Budget +30-50%{HEUR}. Creative 4 weeks early."),
     ("Eid al-Fitr 2027" + MOON, datetime.date(2027, 3, 9), 4, 14,
@@ -48,7 +48,8 @@ SEASONS = [
 
 
 def _end(start: datetime.date, duration: int) -> datetime.date:
-    return start + datetime.timedelta(days=duration)
+    """Last day the event runs (inclusive): start + duration - 1."""
+    return start + datetime.timedelta(days=duration - 1)
 
 
 def run(tenant: TenantContext, opts: dict | None = None) -> int:

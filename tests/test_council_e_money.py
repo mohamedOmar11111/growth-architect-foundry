@@ -116,10 +116,10 @@ def test_season_2027_dates_sorted_and_labelled(monkeypatch, tmp_path, capsys):
 
 
 def test_season_duration_window_replaces_fixed_seven_days(monkeypatch, tmp_path, capsys):
-    # White Friday 2026-11-27 lasts 4 days: active through 12-01, gone by 12-03
-    on_last_day = season_out(monkeypatch, tmp_path / "a", capsys, datetime.datetime(2026, 12, 1, 9))
+    # White Friday 2026-11-27 lasts 4 days: active through 11-30, gone by 12-01
+    on_last_day = season_out(monkeypatch, tmp_path / "a", capsys, datetime.datetime(2026, 11, 30, 9))
     assert "ACTIVE NOW" in on_last_day and "### White Friday 2026" in on_last_day
-    after = season_out(monkeypatch, tmp_path / "b", capsys, datetime.datetime(2026, 12, 3, 9))
+    after = season_out(monkeypatch, tmp_path / "b", capsys, datetime.datetime(2026, 12, 1, 9))
     assert "### White Friday 2026" not in after
 
 
@@ -130,7 +130,7 @@ def test_season_ramadan_stays_active_past_day_seven(monkeypatch, tmp_path, capsy
 
 def test_season_end_of_calendar_says_how_far_it_extends(monkeypatch, tmp_path, capsys):
     out = season_out(monkeypatch, tmp_path, capsys, datetime.datetime(2028, 1, 1, 9))
-    assert "No upcoming seasons" in out and "extends to 2027-12-05" in out
+    assert "No upcoming seasons" in out and "extends to 2027-12-04" in out
 
 
 # ---- forecast -------------------------------------------------------------------------------------
