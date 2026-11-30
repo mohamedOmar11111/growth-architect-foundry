@@ -383,6 +383,8 @@ def run(loop: str, client: str | None, task: str, provider: str | None = None) -
 
 
 def main() -> int:
+    from utils import force_utf8_output
+    force_utf8_output()
     parser = argparse.ArgumentParser(
         description="Run one Growth Engine loop with a raw LLM API key — no agent harness required."
     )

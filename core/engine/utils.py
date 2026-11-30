@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import re
 import subprocess
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -60,6 +61,15 @@ def fence(name: object) -> str:
     report header): perf_text name cells, live.py pull/audit report rows,
     csv_import report rows, meta_ads report/signal text."""
     return "«" + str(name).replace("«", " ").replace("»", " ").strip() + "»"
+
+
+def force_utf8_output() -> None:
+    """Make stdout/stderr UTF-8 and non-raising. A legacy Windows console (cp1252) would otherwise garble or
+    crash on Arabic and symbols in reports. Call once at the start of each command-line entry point."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 def sanitize_text(value: object, maxlen: int = 60) -> str:

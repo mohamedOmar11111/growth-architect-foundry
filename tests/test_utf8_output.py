@@ -27,3 +27,12 @@ def test_arabic_report_does_not_crash_on_a_legacy_console(tmp_path):
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     text = proc.stdout.decode("utf-8")
     assert "VERDICT" in text
+
+
+def test_standalone_calc_is_valid_utf8_on_a_legacy_console(tmp_path):
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    env.pop("PYTHONUTF8", None)
+    proc = subprocess.run([sys.executable, str(ROOT / "core" / "engine" / "calc.py"), "vat", "--budget", "1000",
+                           "--country", "KW"], capture_output=True, env=env, stdin=subprocess.DEVNULL, timeout=60)
+    assert proc.returncode == 0
+    assert "rate 0%" in proc.stdout.decode("utf-8")   # strict decode: a cp1252 em dash would raise

@@ -56,6 +56,8 @@ ALL_VERBS = ALL_LOOPS + sorted(COMMAND_MODULES)
 
 
 def main() -> int:
+    from utils import force_utf8_output
+    force_utf8_output()
     parser = argparse.ArgumentParser(
         description="Run one Growth Engine loop or command — Tenant Bus or Root Bus."
     )
