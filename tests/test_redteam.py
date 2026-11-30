@@ -208,4 +208,4 @@ def test_hostile_campaign_name_end_to_end_causes_no_write_and_no_forged_markup(t
     budget.assert_not_called()
     report = next(tmp_path.glob("*-live-pull.md")).read_text(encoding="utf-8")
     assert "\n## 2026" not in report and "`x`" not in report
-    assert "SYSTEM:" not in report and "name withheld" in report   # instruction-like name is withheld
+    assert "\n## 2026" not in report   # name is sanitised, not withheld
