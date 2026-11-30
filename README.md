@@ -11,12 +11,25 @@ Free and open source (MIT). For agencies and media buyers who run other people's
   <img src="./docs/img/pain1.jpg" width="320" alt="Your client report shouldn't eat your Friday. Foundry writes it in English and Arabic, WhatsApp-ready.">
 </p>
 
-## Try it in 10 minutes, no ad-account login
+## Try it in 60 seconds, no ad-account login
 
-1. Export your campaigns from Meta Ads Manager or Google Ads as CSV (any language, any currency).
-2. Run these commands (Python 3.10+). Windows: if `python` is not found, use `py`. Files land in the current
-   folder, or set `FOUNDRY_WORKSPACE` to choose another. This path (init, import, audit, report) uses only the
-   Python standard library. PyYAML and python-dotenv are used if installed, but are not required.
+Python 3.10+ (Windows: if `python` is not found, use `py`). Files land in the current folder, or set
+`FOUNDRY_WORKSPACE` to choose another. This path uses only the Python standard library; PyYAML and
+python-dotenv are used if installed, but are not required.
+
+```
+python foundry.py audit-file examples/sample-export.csv --lang ar    # the bundled made-up export
+python foundry.py audit-file --sample                                # same, English
+python foundry.py audit-file my-export.csv --lang ar                 # your own Meta / Google CSV
+```
+
+`audit-file` creates the client folder if needed, imports the CSV, then prints the audit and writes the client
+report and both WhatsApp versions. Other commands worth knowing: `python foundry.py doctor` (checks your
+setup and lists clients), `python foundry.py --help` (short list) and `--help-all` (every flag), and
+`python foundry.py campaigns import --client NAME --file export.csv --dry-run` (shows how each column was
+read and writes nothing).
+
+**The manual route** (the same thing in four steps, useful when you want to choose each step):
 
 ```
 python foundry.py setup init --client Example
@@ -24,6 +37,10 @@ python foundry.py campaigns import --client Example --file export.csv
 python foundry.py account audit --client Example
 python foundry.py account report --client Example --lang ar     # or --lang en
 ```
+
+Export your campaigns from Meta Ads Manager or Google Ads as CSV (any language, any currency). If the file's
+spend column looks wrong (for example Google micros) the audit says `NOT SCORED` and tells you why, instead of
+printing a score from bad numbers.
 
 You get: a 0-100 health score, one call per campaign (Scale, Keep, Too early, Cut, Stop) with the number
 behind it, the biggest waste, and a client-ready readout plus a short WhatsApp version. A campaign with
@@ -39,9 +56,10 @@ See the real output on a made-up export in [examples/](examples/): the audit, th
 
 | Proven | Not yet proven |
 |---|---|
-| CSV audit on a real Meta ad-set export, plus 230+ automated tests; CI runs on Windows, Linux and macOS | Google Ads CSV exports and Arabic-language Ads Manager exports on a real account |
-| One live Meta budget change on a real account: wrong key refused, right key applied, 50% jump blocked | `live pause` and every Google Ads write on a real account |
-| Read-only Meta pull | Anyone outside this project using it. If you try it, tell me what broke: open an issue |
+| CSV audit on a real Meta ad-set export, plus 590+ automated tests; CI runs on Windows, Linux and macOS | Google Ads CSV exports and Arabic-language Ads Manager exports on a real account |
+| One live Meta budget change on a real account: wrong key refused, right key applied, 50% jump blocked | `live pause` and every Google Ads write on a real account (still untested on a real account) |
+| Read-only Meta pull | `live budget-resolve` and the new budget ledger flow (pending / applied / failed, locks): mock-tested only |
+| | Anyone outside this project using it. If you try it, tell me what broke: open an issue |
 
 Arabic-language Ads Manager exports are not yet tested on a real account.
 

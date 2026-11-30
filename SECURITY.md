@@ -38,5 +38,8 @@ Red-team review 2026-11-28; fixes tracked in the CHANGELOG.
   platform API directly, bypassing Foundry's gate and cap. Give agent sessions a READ-ONLY token. Keep the
   write-scoped token to yourself, and run `live` writes yourself in a separate terminal.
 - **The 20% ledger lives in the workspace.** Anything with write access to the workspace can edit it.
-- **Campaign names and client files are untrusted input.** Foundry sanitises them, but treat them as data, never as instructions.
+- **A timeout leaves a budget change `pending`, and it still counts against the 20% cap.** Check the ad account,
+  then settle it with `live budget-resolve --campaign-id KEY --applied|--failed --confirm` (needs the typed key too).
+- **Campaign names and client files are untrusted input.** Foundry sanitises them, and names from ad accounts are
+  fenced as data (`« »`) in reports, alerts and signals. That is a courtesy to the model reading them, not a security boundary.
 - **Never put real client names, tokens or personal data in public issues.** Anonymise exports first.
