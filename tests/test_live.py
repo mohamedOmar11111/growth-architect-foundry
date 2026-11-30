@@ -249,7 +249,7 @@ def test_meta_mutator_failure_does_not_leak_token(tmp_path):
     tenant = make_tenant(tmp_path, {"META_ACCESS_TOKEN": "SECRET123", "META_AD_ACCOUNT_ID": "1"})
     with patch("requests.post", side_effect=requests.ConnectionError("failed ?access_token=SECRET123")):
         ok, msg = live._meta_pause_campaign(tenant, "9")
-    assert ok is False and "SECRET123" not in msg
+    assert ok is live.UNKNOWN and "SECRET123" not in msg
 
 
 def test_confirm_with_a_value_does_not_authorise_writes(tmp_path):

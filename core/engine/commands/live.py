@@ -14,6 +14,16 @@ Safety model (non-negotiable):
   - Budget changes are capped at 20% CUMULATIVE per campaign over a rolling
     7-day window (ledger in the tenant's 04_Reports/), so repeated small
     steps cannot compound past the learning-phase guardrail.
+  - Design choice: the cap is measured against the EARLIEST 'from' in the
+    window, not against the current value. So 100->120->80->120 is allowed
+    (every point stays within +/-20% of 100, even though 80->120 is a +50% step).
+    Add a per-step cap if the learning-phase concern is per step.
+  - Mutators return a tri-state outcome: APPLIED (True), FAILED (False: the
+    platform definitely did not apply it: HTTP 4xx, Google API refusal with an
+    error code, or a failure before any request was sent) or UNKNOWN (None:
+    timeout, connection error, 5xx, any other exception). Only FAILED releases
+    the cap; UNKNOWN keeps the ledger entry 'pending' (it still counts). Pending
+    entries auto-reconcile on the next budget run, or via `live budget-resolve`.
 
 Honest limits (read before trusting this as a security boundary):
   - The campaign key a person must type is PRINTED in the prompt, so an agent
@@ -55,6 +65,12 @@ BUDGET_LOG_NAME = "budget-log.md"
 LOCK_TIMEOUT_S = 10.0
 REFUSED_PREFIX = "REFUSED: "  # mutator message prefix meaning "safety refusal", mapped to exit 2
 LEDGER_STATUSES = ("pending", "applied", "failed")
+CAP_EPSILON = 1e-9  # exact-boundary float noise (7 -> 8.4 computes as 20.000000000000004%)
+PENDING_STALE_S = 300  # a pending entry whose budget never moved is 'failed' after 5 minutes
+MONEY_TOLERANCE = 0.005  # half a cent: budgets are compared after cent/micro rounding
+APPLIED, FAILED, UNKNOWN = True, False, None  # tri-state mutator outcome
+UNKNOWN_OUTCOME_MSG = ("Outcome unknown: the platform did not confirm. The change may have been "
+                       "applied. Check the account; the cap still counts it.")
 
 GOOGLE_KEYS = ("GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET",
                "GOOGLE_ADS_REFRESH_TOKEN", "GOOGLE_ADS_DEVELOPER_TOKEN",
@@ -185,8 +201,15 @@ def _google_fetch_campaigns(tenant: TenantContext) -> dict[str, dict]:
     return _finish_rates(campaigns)
 
 
-def _google_pause_campaign(tenant: TenantContext, campaign_id: str) -> tuple[bool, str]:
-    """Pause a Google Ads campaign. Returns (success, message)."""
+def _google_outcome(exc: Exception) -> bool | None:
+    """FAILED only for a Google API refusal that carries an error code; anything
+    else (transport error, auth error mid-flight, unknown) may have been applied."""
+    errors = getattr(getattr(exc, "failure", None), "errors", None)
+    return FAILED if errors else UNKNOWN
+
+
+def _google_pause_campaign(tenant: TenantContext, campaign_id: str) -> tuple[bool | None, str]:
+    """Pause a Google Ads campaign. Returns (outcome, message); see APPLIED/FAILED/UNKNOWN."""
     client = _google_client(tenant)
     customer_id = _google_customer_id(tenant)
     campaign_service = client.get_service("CampaignService")
@@ -199,14 +222,14 @@ def _google_pause_campaign(tenant: TenantContext, campaign_id: str) -> tuple[boo
     try:
         response = campaign_service.mutate_campaigns(
             customer_id=customer_id, operations=[operation])
-    except _google_errors() as exc:
-        return False, f"Failed to pause Google Ads campaign {campaign_id}: {_gerr(tenant, exc)}"
-    return True, f"Google Ads campaign {campaign_id} paused: {response.results[0].resource_name}"
+    except Exception as exc:  # noqa: BLE001 - transport errors are not Google exception types
+        return _google_outcome(exc), f"Failed to pause Google Ads campaign {campaign_id}: {_gerr(tenant, exc)}"
+    return APPLIED, f"Google Ads campaign {campaign_id} paused: {response.results[0].resource_name}"
 
 
 def _google_update_budget(tenant: TenantContext, campaign_id: str,
-                          new_budget: float) -> tuple[bool, str]:
-    """Update a Google Ads campaign budget. Returns (success, message)."""
+                          new_budget: float) -> tuple[bool | None, str]:
+    """Update a Google Ads campaign budget. Returns (outcome, message)."""
     client = _google_client(tenant)
     customer_id = _google_customer_id(tenant)
     ga_service = client.get_service("GoogleAdsService")
@@ -218,13 +241,13 @@ def _google_update_budget(tenant: TenantContext, campaign_id: str,
                    f"WHERE campaign.id = {int(campaign_id)}"),
         ))
     except (*_google_errors(), ValueError) as exc:
-        return False, f"Could not look up campaign {campaign_id}: {_gerr(tenant, exc)}"
+        return FAILED, f"Could not look up campaign {campaign_id}: {_gerr(tenant, exc)}"  # read-only
     if not found or not found[0].campaign.campaign_budget:
-        return False, f"Campaign {campaign_id} not found or has no budget."
+        return FAILED, f"Campaign {campaign_id} not found or has no budget."
 
     shared = found[0].campaign_budget
     if shared.explicitly_shared or shared.reference_count > 1:
-        return False, (f"{REFUSED_PREFIX}campaign {campaign_id} uses a shared budget; changing it would "
+        return FAILED, (f"{REFUSED_PREFIX}campaign {campaign_id} uses a shared budget; changing it would "
                        "change other campaigns too, and the cap/ledger track one campaign. "
                        "Change it in the ad platform UI.")
 
@@ -238,9 +261,9 @@ def _google_update_budget(tenant: TenantContext, campaign_id: str,
     try:
         result = budget_service.mutate_campaign_budgets(
             customer_id=customer_id, operations=[operation])
-    except _google_errors() as exc:
-        return False, f"Failed to update budget: {_gerr(tenant, exc)}"
-    return True, f"Google Ads budget updated to {new_budget:.2f}: {result.results[0].resource_name}"
+    except Exception as exc:  # noqa: BLE001 - transport errors are not Google exception types
+        return _google_outcome(exc), f"Failed to update budget: {_gerr(tenant, exc)}"
+    return APPLIED, f"Google Ads budget updated to {new_budget:.2f}: {result.results[0].resource_name}"
 
 
 # ── Meta Ads ────────────────────────────────────────────────────────────────
@@ -322,7 +345,9 @@ def _meta_fetch_campaigns(tenant: TenantContext) -> dict[str, dict]:
 
 
 def _meta_post(tenant: TenantContext, campaign_id: str, body: dict,
-               ok_msg: str, fail_msg: str) -> tuple[bool, str]:
+               ok_msg: str, fail_msg: str) -> tuple[bool | None, str]:
+    """POST a mutation. 200 -> APPLIED; HTTP 4xx -> FAILED (the platform refused);
+    timeout / connection error / 5xx / anything else -> UNKNOWN (may have applied)."""
     import requests
     access_token, _ = tenant.require(*META_KEYS)
     url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{campaign_id}"
@@ -330,20 +355,21 @@ def _meta_post(tenant: TenantContext, campaign_id: str, body: dict,
         resp = requests.post(url, params={"access_token": access_token},
                              json=body, timeout=30)
     except requests.RequestException as exc:
-        return False, f"{fail_msg}: {_safe_error(exc, access_token)}"
+        return UNKNOWN, f"{fail_msg}: {_safe_error(exc, access_token)}"
     if resp.status_code == 200:
-        return True, ok_msg
-    return False, f"{fail_msg}: {_safe_error(Exception(resp.text), access_token)}"
+        return APPLIED, ok_msg
+    detail = f"{fail_msg}: {_safe_error(Exception(resp.text), access_token)}"
+    return (FAILED if 400 <= resp.status_code < 500 else UNKNOWN), detail
 
 
-def _meta_pause_campaign(tenant: TenantContext, campaign_id: str) -> tuple[bool, str]:
+def _meta_pause_campaign(tenant: TenantContext, campaign_id: str) -> tuple[bool | None, str]:
     return _meta_post(tenant, campaign_id, {"status": "PAUSED"},
                       f"Meta campaign {campaign_id} paused.",
                       f"Failed to pause Meta campaign {campaign_id}")
 
 
 def _meta_update_budget(tenant: TenantContext, campaign_id: str,
-                        new_budget: float) -> tuple[bool, str]:
+                        new_budget: float) -> tuple[bool | None, str]:
     """Daily budget, in cents on the wire."""
     return _meta_post(tenant, campaign_id, {"daily_budget": int(round(new_budget * 100))},
                       f"Meta campaign {campaign_id} budget updated to {new_budget:.2f}.",
@@ -461,7 +487,8 @@ def _ledger_lock(path: Path, timeout: float = LOCK_TIMEOUT_S):
         fcntl = None
     lock_path = path.with_suffix(".lock")
     deadline = time.monotonic() + timeout
-    timed_out = LiveFetchError("Timed out waiting for the budget ledger lock.")
+    timed_out = LiveFetchError(f"Timed out waiting for the budget ledger lock ({lock_path}); "
+                               "another live command may be running.")
     if msvcrt or fcntl:
         with open(lock_path, "a+b") as f:
             while not _try_lock(f, msvcrt, fcntl):
@@ -533,25 +560,91 @@ def _reserve_budget_change(tenant: TenantContext, key: str, current: float,
         ledger = _read_ledger(path)
         _check_history(tenant, ledger, key)
         baseline = budget_baseline(ledger, key, current)
-        if baseline <= 0 or abs(new - baseline) / baseline > MAX_BUDGET_CHANGE_PCT:
+        if baseline <= 0 or abs(new - baseline) / baseline > MAX_BUDGET_CHANGE_PCT + CAP_EPSILON:
             return None, baseline
         entry_id = uuid.uuid4().hex
         ledger.append({"ts": datetime.datetime.now().isoformat(timespec="seconds"),
                        "key": key, "from": current, "to": new,
                        "status": "pending", "id": entry_id})
         _write_ledger_atomic(path, ledger)
-        _append_budget_log(tenant, key, current, new, "pending")
+        try:
+            _append_budget_log(tenant, key, current, new, "pending")
+        except OSError as exc:  # the ledger (source of truth) is written; the log is only the audit trail
+            print(f"WARNING: could not write {BUDGET_LOG_NAME}: {exc}", file=sys.stderr)
     return entry_id, baseline
 
 
-def _finalize_budget_change(tenant: TenantContext, entry_id: str, status: str) -> None:
+def _finalize_budget_change(tenant: TenantContext, entry_id: str, status: str) -> dict | None:
+    """Set the entry's final status (ledger write only). Returns the entry."""
     path = _ledger_path(tenant)
+    done = None
     with _ledger_lock(path):
         ledger = _read_ledger(path)
         for e in ledger:
             if e.get("id") == entry_id:
                 e["status"] = status
+                done = dict(e)
         _write_ledger_atomic(path, ledger)
+    return done
+
+
+def _log_final(tenant: TenantContext, entry: dict | None, status: str) -> None:
+    """Audit line for the final status; never fatal (the ledger already holds it)."""
+    if entry is None:
+        return
+    try:
+        _append_budget_log(tenant, entry["key"], entry["from"], entry["to"], status)
+    except OSError as exc:
+        print(f"WARNING: could not write {BUDGET_LOG_NAME}: {exc}", file=sys.stderr)
+
+
+def _resolve_pending(tenant: TenantContext, key: str,
+                     decide) -> tuple[list[tuple[dict, str]], list[dict]]:
+    """Under the lock, settle this campaign's pending entries. `decide(entry)` returns
+    a final status or None (leave pending). Returns (settled [(entry, status)], still pending)."""
+    path = _ledger_path(tenant)
+    settled: list[tuple[dict, str]] = []
+    left: list[dict] = []
+    with _ledger_lock(path):
+        ledger = _read_ledger(path)
+        for e in ledger:
+            if e["key"] != key or e.get("status") != "pending":
+                continue
+            status = decide(e)
+            if status is None:
+                left.append(dict(e))
+            else:
+                e["status"] = status
+                settled.append((dict(e), status))
+        if settled:
+            _write_ledger_atomic(path, ledger)
+    return settled, left
+
+
+def _reconcile_pending(tenant: TenantContext, key: str, current: float,
+                       now: datetime.datetime | None = None) -> None:
+    """Settle stuck 'pending' entries against the freshly fetched budget:
+    current == to -> applied; current == from and older than 5 minutes -> failed;
+    otherwise leave pending (and say so)."""
+    now = now or datetime.datetime.now()
+
+    def decide(e: dict) -> str | None:
+        if abs(current - e["to"]) <= MONEY_TOLERANCE:
+            return "applied"
+        age = (now - datetime.datetime.fromisoformat(e["ts"])).total_seconds()
+        if abs(current - e["from"]) <= MONEY_TOLERANCE and age > PENDING_STALE_S:
+            return "failed"
+        return None
+
+    settled, left = _resolve_pending(tenant, key, decide)
+    for entry, status in settled:
+        print(f"   Reconciled earlier pending change {entry['from']:.2f} -> {entry['to']:.2f} "
+              f"({entry['ts']}): marked {status} (account shows {current:.2f}).")
+        _log_final(tenant, entry, status)
+    for e in left:
+        print(f"   Pending change {e['from']:.2f} -> {e['to']:.2f} ({e['ts']}) is unresolved: "
+              f"account shows {current:.2f}. Left pending; it still counts against the cap. "
+              f"Once checked: live budget-resolve --campaign-id {key} --applied|--failed")
 
 
 def _refetch_campaign(tenant: TenantContext, key: str) -> dict | None:
@@ -779,19 +872,21 @@ def _cmd_pause(tenant: TenantContext, campaigns: dict[str, dict],
         return EXIT_REFUSED
 
     if platform == "google":
-        ok, msg = _google_pause_campaign(tenant, cid)
+        outcome, msg = _google_pause_campaign(tenant, cid)
     elif platform == "meta":
-        ok, msg = _meta_pause_campaign(tenant, cid)
+        outcome, msg = _meta_pause_campaign(tenant, cid)
     else:
         print(f"ERROR: unsupported platform '{platform}'", file=sys.stderr)
         return 2
 
-    print(f"\n{'✅' if ok else '❌'} {msg}")
-    if ok:
+    print(f"\n{'✅' if outcome is APPLIED else '❌'} {msg}")
+    if outcome is UNKNOWN:
+        print(f"⚠️  {UNKNOWN_OUTCOME_MSG.replace('; the cap still counts it', '')}", file=sys.stderr)
+    if outcome is APPLIED:
         append_log(tenant.name, "campaigns-pause",
                    f"Paused {platform} campaign '{c['name']}' (ID: {cid})",
                    tenant.reports_dir / "pause-log.md")
-    return 0 if ok else 1
+    return 0 if outcome is APPLIED else 1
 
 
 def _cmd_budget(tenant: TenantContext, campaigns: dict[str, dict],
@@ -829,10 +924,14 @@ def _cmd_budget(tenant: TenantContext, campaigns: dict[str, dict],
         print(f"ERROR: campaign '{c['name']}' reports a non-finite budget; refusing.",
               file=sys.stderr)
         return 2
+    if abs(new_budget - current) < CAP_EPSILON:
+        print(f"No change: budget already {current:.2f}")
+        return 0
     try:
+        _reconcile_pending(tenant, campaign_key, current)
         ledger = _read_ledger(_ledger_path(tenant))
         _check_history(tenant, ledger, campaign_key)
-    except LiveFetchError as exc:
+    except (LiveFetchError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     baseline = budget_baseline(ledger, campaign_key, current)
@@ -854,7 +953,7 @@ def _cmd_budget(tenant: TenantContext, campaigns: dict[str, dict],
         print(f"   {BUDGET_WINDOW_DAYS}-day baseline: {baseline:.2f} (earlier changes in the window count)")
     print(f"   Cumulative vs baseline: {(new_budget - baseline) / baseline * 100:+.1f}%")
 
-    if change_pct > MAX_BUDGET_CHANGE_PCT:
+    if change_pct > MAX_BUDGET_CHANGE_PCT + CAP_EPSILON:
         print(f"\n   ❌ BLOCKED: cumulative change is {change_pct * 100:.1f}% — exceeds the "
               f"{MAX_BUDGET_CHANGE_PCT * 100:.0f}% cap per {BUDGET_WINDOW_DAYS} days (rule: respect learning).")
         print(f"   Allowed range: {baseline * (1 - MAX_BUDGET_CHANGE_PCT):.2f} "
@@ -883,30 +982,95 @@ def _cmd_budget(tenant: TenantContext, campaigns: dict[str, dict],
     # Record INTENT first (pending counts against the cap even if we crash).
     try:
         entry_id, _ = _reserve_budget_change(tenant, campaign_key, current, new_budget)
-    except LiveFetchError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+    except (LiveFetchError, OSError) as exc:
+        print(f"ERROR: could not record the change in the ledger; nothing was sent to the "
+              f"platform: {exc}", file=sys.stderr)
         return 1
     if entry_id is None:
         print("ERROR: the cumulative cap no longer allows this change (ledger updated "
               "while waiting). Re-run.", file=sys.stderr)
         return 2
 
-    mutate = _google_update_budget if platform == "google" else _meta_update_budget
-    ok, msg = mutate(tenant, cid, new_budget)
-    print(f"\n{'✅' if ok else '❌'} {msg}")
+    outcome, msg = _mutate_budget(tenant, platform, cid, new_budget)
+    print(f"\n{'✅' if outcome is APPLIED else '❌'} {msg}")
+    if outcome is UNKNOWN:
+        # Not finalised: the entry stays 'pending' and keeps counting against the cap.
+        print(f"⚠️  {UNKNOWN_OUTCOME_MSG}", file=sys.stderr)
+        return 1
+
+    status = "applied" if outcome is APPLIED else "failed"
     try:
-        _finalize_budget_change(tenant, entry_id, "applied" if ok else "failed")
-    except LiveFetchError as exc:
-        print(f"⚠️  WARNING: the platform call {'SUCCEEDED' if ok else 'failed'} but the ledger "
-              f"could not be updated ({exc}). The 'pending' entry still counts against the cap.",
-              file=sys.stderr)
-    if ok:
-        append_log(tenant.name, "campaigns-budget",
-                   f"Budget {platform} campaign '{c['name']}' (ID: {cid}): "
-                   f"{current:.2f} -> {new_budget:.2f} ({change_pct * 100:+.1f}%)",
-                   tenant.reports_dir / BUDGET_LOG_NAME)
+        _log_final(tenant, _finalize_budget_change(tenant, entry_id, status), status)
+    except (LiveFetchError, OSError) as exc:
+        print(f"⚠️  WARNING: the platform call {'SUCCEEDED' if outcome is APPLIED else 'failed'} but the "
+              f"ledger could not be updated ({exc}). The entry stays 'pending' and still counts "
+              f"against the cap; resolve it with: live budget-resolve --campaign-id {campaign_key} "
+              f"--{status}", file=sys.stderr)
+    if outcome is APPLIED:
+        try:
+            append_log(tenant.name, "campaigns-budget",
+                       f"Budget {platform} campaign '{c['name']}' (ID: {cid}): "
+                       f"{current:.2f} -> {new_budget:.2f} ({change_pct * 100:+.1f}%)",
+                       tenant.reports_dir / BUDGET_LOG_NAME)
+        except OSError as exc:
+            print(f"⚠️  WARNING: the change was applied but the audit log could not be written: {exc}",
+                  file=sys.stderr)
         return 0
     return 2 if msg.startswith(REFUSED_PREFIX) else 1
+
+
+def _mutate_budget(tenant: TenantContext, platform: str, cid: str,
+                   new_budget: float) -> tuple[bool | None, str]:
+    """Run the platform mutator and never let it raise: a client-side failure
+    before any request (LiveFetchError) is FAILED; any other exception is UNKNOWN."""
+    mutate = _google_update_budget if platform == "google" else _meta_update_budget
+    try:
+        return mutate(tenant, cid, new_budget)
+    except LiveFetchError as exc:
+        return FAILED, f"Budget change not sent: {exc}"
+    except Exception as exc:  # noqa: BLE001 - outcome genuinely unknown
+        secrets = [tenant.env.get(k, "") for k in (*GOOGLE_KEYS, "META_ACCESS_TOKEN")]
+        return UNKNOWN, f"Budget change errored ({type(exc).__name__}): {_safe_error(exc, *secrets)}"
+
+
+def _cmd_budget_resolve(tenant: TenantContext, opts: dict) -> int:
+    """Manually settle a stuck 'pending' budget entry after checking the account:
+    --applied (the change took effect) or --failed (it did not). Needs --confirm
+    and the typed campaign key, like every write."""
+    key = opts.get("campaign_id")
+    applied, failed = opts.get("applied") is True, opts.get("failed") is True
+    if not key or applied == failed:
+        print("ERROR: budget-resolve needs --campaign-id and exactly one of --applied / --failed.",
+              file=sys.stderr)
+        return 2
+    status = "applied" if applied else "failed"
+    try:
+        pending = [e for e in _read_ledger(_ledger_path(tenant))
+                   if e["key"] == key and e.get("status") == "pending"]
+    except (LiveFetchError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    if not pending:
+        print(f"No pending budget entries for {key}.")
+        return 0
+    print(f"⚠️  ABOUT TO MARK {len(pending)} PENDING BUDGET ENTRIES AS {status.upper()} for {key}:")
+    for e in pending:
+        print(f"   {e['ts']}  {e['from']:.2f} -> {e['to']:.2f}")
+    print("   Check the ad account first. 'failed' releases these changes from the 20% cap.")
+    if opts.get("confirm") is not True:
+        print("\n   No --confirm flag passed. No changes made.")
+        return 0
+    if not _human_approved(key):
+        return EXIT_REFUSED
+    try:
+        settled, _ = _resolve_pending(tenant, key, lambda e: status)
+    except (LiveFetchError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    for entry, st in settled:
+        _log_final(tenant, entry, st)
+    print(f"Marked {len(settled)} pending entries as {status}.")
+    return 0
 
 
 # ── Dispatch ────────────────────────────────────────────────────────────────
@@ -914,6 +1078,8 @@ def _cmd_budget(tenant: TenantContext, campaigns: dict[str, dict],
 def run(tenant: TenantContext, opts: dict | None = None) -> int:
     opts = opts or {}
     verb = opts.get("verb", "pull")
+    if verb == "budget-resolve":  # ledger-only: needs no (possibly failing) platform fetch
+        return _cmd_budget_resolve(tenant, opts)
 
     campaigns, errors, configured = _fetch_all(tenant)
     if not configured:
@@ -944,6 +1110,8 @@ def _dispatch(tenant: TenantContext, verb: str, campaigns: dict[str, dict], opts
         return _cmd_pause(tenant, campaigns, opts)
     elif verb == "budget":
         return _cmd_budget(tenant, campaigns, opts)
+    elif verb == "budget-resolve":
+        return _cmd_budget_resolve(tenant, opts)
     else:
         print(f"ERROR: unknown live verb '{verb}'", file=sys.stderr)
         return 1
