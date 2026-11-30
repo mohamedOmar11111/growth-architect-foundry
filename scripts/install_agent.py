@@ -31,7 +31,8 @@ def _patched(text: str) -> str:
 
 def _is_redirected(path: Path) -> bool:
     """Symlink, or a Windows junction (realpath differs from abspath)."""
-    if path.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(path)):
+    is_junction = getattr(os.path, "isjunction", None)   # Python 3.12+; older versions use the realpath check below
+    if path.is_symlink() or (is_junction is not None and is_junction(path)):
         return True
     return os.path.realpath(path) != os.path.abspath(path)
 

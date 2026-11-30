@@ -365,7 +365,17 @@ def _full_help(parser: argparse.ArgumentParser) -> str:
             + "\n\nFlags:\n" + parser.format_help())
 
 
+def _force_utf8_output() -> None:
+    """Reports contain Arabic and symbols; a Windows console defaults to cp1252 and either garbles them or
+    raises UnicodeEncodeError. Make stdout/stderr UTF-8 (never raising) so output is identical everywhere."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _force_utf8_output()
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
     args = parser.parse_intermixed_args(argv)
