@@ -3,6 +3,17 @@
 Real exports are messy: title lines above the header, `Amount spent (USD)` style headers, `--` for
 empty cells, `Total:` rows, UTF-16 tab-separated files, Arabic column names. The rule here is that
 a column we cannot recognise must produce a WARNING in the report, never a silent zero.
+
+Number rules worth knowing:
+- Counts (impressions, clicks): a dot-grouped value such as '100.000' or '2.500' is read as THOUSANDS
+  (100000, 2500) and warned about as ambiguous; a non-integer count or a percent in a count column warns.
+- Money: '1,234.50' / '1.234,50' / '12,5' are resolved by the last separator; '1,0E+05' is 100000.
+- Statuses other than the paused words (e.g. 'Not delivering', 'Rejected', 'Learning limited') are kept as-is
+  and count as not paused.
+- Conversions above 10x clicks are zeroed only when clicks > 0 and the column is a real conversion/purchase
+  count; click-to-message and lead-form 'Results' are kept with a warning.
+- totals_trusted is False (with totals_reasons) when spend looks like micros, rows were excluded for invalid
+  spend, the row cap truncated, or a probable total row was imported as a campaign.
 """
 
 from __future__ import annotations
@@ -28,9 +39,13 @@ MAX_CONVERSIONS = 1e7
 MICROS_DIGITS = 9
 MICROS_CPI = 1000.0          # cost per single impression above this is not money, it is micros
 MICROS_MEDIAN_FACTOR = 1e6
-EMPTY_TOKENS = {"", "-", "--", "---", "n/a", "na", "null", "none"}
+MICROS_MIN_CPI = 100.0       # the 9-digit and median micros rules need at least this much spend per impression
+TOTAL_ROW_TOLERANCE = 0.005
+EMPTY_TOKENS = {"", "-", "--", "---", "n/a", "na", "null", "none", "—", "–", "−", "‒"}
 NONFINITE = re.compile(r"^[+-]?\s*(nan|inf|infinity)$", re.I)
 SCI = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)[eE][+-]?\d+$")
+SCI_FRAGMENT = re.compile(r"\d[eE](?![A-Za-z])|(?<![A-Za-z])[eE][+-]?\d")   # looks like an exponent, so never guess
+DOT_GROUPED = re.compile(r"^\d{1,3}(\.\d{3})+$")
 ARABIC_LETTERS = re.compile(r"[ء-ي]+(\.[ء-ي]+)*\.?")
 CURRENCY_SYMBOLS = {"$": "USD", "£": "GBP", "€": "EUR", "ر.س": "SAR", "د.إ": "AED", "ج.م": "EGP"}
 KNOWN_CODES = {"USD", "EUR", "GBP", "SAR", "AED", "EGP", "KWD", "QAR", "BHD", "OMR", "JOD", "CAD", "AUD"}
@@ -54,13 +69,14 @@ ALIASES: dict[str, tuple[str, ...]] = {
                 "website purchase roas", "purchase roas"),
 }
 ROAS_FIELDS = ("website purchase roas", "purchase roas")   # a ratio: revenue = value * spend
+KNOWN_HEADERS = {a for aliases in ALIASES.values() for a in aliases}   # only these are ever echoed back
 REQUIRED_LOOKUPS = ("spend", "impressions", "clicks", "conversions")
 NON_CONVERSION_RESULTS = {"link_click", "reach", "impressions", "post_engagement", "video_view", "landing_page_view"}
 LEVELS = {"ad set name": "ad set", "ad name": "ad", "اسم المجموعة الإعلانية": "ad set"}
 PAUSED_WORDS = {"paused", "inactive", "off", "removed", "ended", "completed", "archived", "deleted",
                 "مؤقت", "متوقف", "غير نشط", "مكتمل", "متوقفة", "موقوفة", "غير نشطة"}
 ACTIVE_WORDS = {"active", "نشط", "نشطة"}
-SKIP_NAME = re.compile(r"^(total|totals|grand total|account total|إجمالي|المجموع)\s*(:.*)?$", re.I)
+SKIP_NAME = re.compile(r"^(total|totals|grand total|account total|all campaigns|(ال)?(إجمالي|اجمالي|مجموع)(\s+\S+)*)\s*(:.*)?$", re.I)
 CURRENCY_IN_HEADER = re.compile(r"\(([A-Za-z]{3})\)")
 NON_NUMERIC = re.compile(r"[^0-9.\-]")
 NON_NUMERIC_KEEP_SEP = re.compile(r"[^0-9.,\-]")
@@ -104,15 +120,20 @@ def _find_header(rows: list[list[str]]) -> int | None:
 def to_number(cell: str) -> float | None:
     """'1,234.5', '12%', 'EGP 1,200', '(500)', '1.5E+03' -> finite number or None (never raises, never inf/nan)."""
     raw = cell.strip()
+    if raw.count("(") != raw.count(")"):
+        return None
     negative = raw.startswith("(") and raw.endswith(")")
     text = ARABIC_LETTERS.sub(" ", raw.translate(ARABIC_DIGITS))
     compact = text.replace(" ", "")
-    if SCI.match(compact):
+    sci = compact.replace(",", ".") if compact.count(",") == 1 and "." not in compact else compact
+    if SCI.match(sci):
         try:
-            value = float(compact)
+            value = float(sci)
         except (ValueError, OverflowError):
             return None
         return value if math.isfinite(value) else None
+    if SCI_FRAGMENT.search(compact):
+        return None
     text = NON_NUMERIC_KEEP_SEP.sub("", text)
     if "," in text and "." in text:      # the last separator is the decimal mark: 1.234,50 or 1,234.50
         decimal = "," if text.rfind(",") > text.rfind(".") else "."
@@ -256,7 +277,7 @@ def _warnings(headers: list[str], mapping: dict[str, int], rows: list[dict[str, 
     if aggregated:
         out.append("The file has several rows per campaign (ad set or ad level); they were summed per campaign.")
     used = set(mapping.values())
-    unknown = [sanitize_text(h, 40) for i, h in enumerate(headers) if h and i not in used]
+    unknown = [h if _norm(h) in KNOWN_HEADERS else "<other column>" for i, h in enumerate(headers) if h and i not in used]
     if unknown:
         out.append("Columns ignored: " + ", ".join(unknown[:12]) + (" ..." if len(unknown) > 12 else ""))
     return out
@@ -274,19 +295,11 @@ def check_file(path: Path) -> None:
         raise ValueError(f"File is larger than {MAX_FILE_BYTES:,} bytes. Export a shorter date range.")
 
 
-def _header_words(row: list[str]) -> str:
-    """Up to 5 header names for an error message; anything that does not look like a header word is redacted."""
-    shown = []
-    for cell in [c for c in row if c][:5]:
-        runs = re.findall(r"[\d_]+|[^\w\s]+", cell)
-        shown.append(cell if len(cell) <= 30 and len(runs) <= 3 else "<redacted>")
-    return ", ".join(shown)
-
-
 def _no_name_column(rows_raw: list[list[str]]) -> ValueError:
+    """Never echoes file cells: only the column count and the aliases we look for."""
     first = next((r for r in rows_raw if any(r)), [])
     return ValueError(f"Could not find a campaign-name column. Columns seen: {len([c for c in first if c])}. "
-                      f"Expected one of: {', '.join(ALIASES['name'])}. First headers: {_header_words(first) or 'none'}.")
+                      f"Expected one of: {', '.join(ALIASES['name'])}.")
 
 
 def _read_field(raw: str) -> tuple[float, str | None]:
@@ -299,7 +312,7 @@ def _read_field(raw: str) -> tuple[float, str | None]:
     value = to_number(text)
     if value is None:
         return 0.0, "unreadable"
-    return (value, "negative") if value < 0 else (value, None)
+    return (value, "negative") if value < 0 else (value + 0.0, None)   # + 0.0 turns -0 into 0
 
 
 class _RowWarnings:
@@ -318,8 +331,21 @@ class _RowWarnings:
         return self.items + more
 
 
+def _count_value(raw: str, value: float) -> tuple[float, str | None]:
+    """Counts only: '100.000' is thousands, a non-integer or a percent is suspicious. (value, warning tail)."""
+    text = raw.strip().translate(ARABIC_DIGITS)
+    if DOT_GROUPED.match(text):
+        grouped = float(text.replace(".", ""))
+        return grouped, f"ambiguous thousands separator: read as {grouped:.0f}"
+    if "%" in text:
+        return value, "is a percent, not a count"
+    if value != int(value):
+        return value, f"is not a whole number; read as {int(value)}"
+    return value, None
+
+
 def _parse_row(r: list[str], line: int, name: str, mapping: dict[str, int], headers: list[str],
-               cell, warn: _RowWarnings) -> dict[str, Any] | None:
+               cell, warn: _RowWarnings, basis: str | None = None) -> dict[str, Any] | None:
     """One cleaned row, or None when its spend is invalid (excluded from totals, with a warning)."""
     where = f"Row {line} ('{sanitize_text(name, 40)}')"
 
@@ -332,25 +358,36 @@ def _parse_row(r: list[str], line: int, name: str, mapping: dict[str, int], head
                  "row excluded from totals.")
         return None
 
-    def bounded(field: str, limit: float) -> tuple[float, bool]:
+    if mapping and len(r) <= max(mapping.values()):
+        warn.add(f"{where}: only {len(r)} of {max(mapping.values()) + 1} columns present; "
+                 "the missing fields are treated as 0.")
+
+    def bounded(field: str, limit: float, count: bool = False) -> tuple[float, bool]:
         value, problem = _read_field(cell(r, field))
         if problem or value > limit:
             warn.add(f"{where}: {field} '{sanitize_text(cell(r, field), 30)}' in column '{col(field)}' is "
                      f"{problem or 'implausibly large'}; treated as 0.")
             return 0.0, False
+        if count and cell(r, field).strip().lower() not in EMPTY_TOKENS:
+            value, note = _count_value(cell(r, field), value)
+            if note:
+                warn.add(f"{where}: {field} '{sanitize_text(cell(r, field), 30)}' in column '{col(field)}': {note}.")
         return value, True
 
-    impressions, imp_ok = bounded("impressions", MAX_IMPRESSIONS)
-    clicks, clicks_ok = bounded("clicks", MAX_IMPRESSIONS)
+    impressions, imp_ok = bounded("impressions", MAX_IMPRESSIONS, count=True)
+    clicks, clicks_ok = bounded("clicks", MAX_IMPRESSIONS, count=True)
     conversions, _ = bounded("conversions", MAX_CONVERSIONS)
     if imp_ok and "impressions" in mapping and clicks > impressions:
         warn.add(f"{where}: clicks ({clicks:.0f}) exceed impressions ({impressions:.0f}) in column '{col('clicks')}'; "
                  "clicks treated as 0.")
         clicks = 0.0
     if clicks_ok and "clicks" in mapping and conversions > clicks * 10:
+        real_conversions = clicks > 0 and (basis is None or "purchase" in basis)
         warn.add(f"{where}: conversions ({conversions:g}) are more than 10x clicks ({clicks:.0f}) in column "
-                 f"'{col('conversions')}'; conversions treated as 0.")
-        conversions = 0.0
+                 f"'{col('conversions')}'; " + ("conversions treated as 0." if real_conversions else
+                 "kept as exported (messages or leads can exceed link clicks), but check the column."))
+        if real_conversions:
+            conversions = 0.0
     budget, budget_problem = _read_field(cell(r, "budget"))
     if budget_problem:
         warn.add(f"{where}: budget '{sanitize_text(cell(r, 'budget'), 30)}' in column '{col('budget')}' is "
@@ -374,10 +411,25 @@ def _micros_warning(raws: list[tuple[str, float, float]]) -> str | None:
     for raw, cost, impressions in raws:
         digits = len(str(int(cost))) if cost >= 1 else 1
         huge_per_impression = impressions > 0 and cost / impressions > MICROS_CPI
-        if digits >= MICROS_DIGITS or huge_per_impression or (median > 0 and cost > MICROS_MEDIAN_FACTOR * median):
+        steep = impressions == 0 or cost / impressions > MICROS_MIN_CPI   # sane spend per impression is real money
+        if huge_per_impression or (steep and (digits >= MICROS_DIGITS
+                                              or (median > 0 and cost > MICROS_MEDIAN_FACTOR * median))):
             return (f"Cost looks like micros ({sanitize_text(raw, 30)}). Divide by 1,000,000 or re-export from the UI; "
                     "totals are NOT trustworthy.")
     return None
+
+
+def _probable_total(rows: list[dict[str, Any]]) -> str | None:
+    """Name of a row whose cost and impressions each equal the sum of all the other rows (within 0.5%)."""
+    if len(rows) < 3:
+        return None   # ponytail: two equal rows are indistinguishable from campaign + total
+    cost, impressions = sum(r["cost"] for r in rows), sum(r["impressions"] for r in rows)
+
+    def matches(own: float, total: float) -> bool:
+        others = total - own
+        return own > 0 and abs(own - others) <= TOTAL_ROW_TOLERANCE * others
+
+    return next((r["name"] for r in rows if matches(r["cost"], cost) and matches(r["impressions"], impressions)), None)
 
 
 def _guess_platform(headers: list[str]) -> str:
@@ -409,10 +461,13 @@ def parse_export(path: Path) -> dict[str, Any]:
     mapping = _map_columns(headers)
     warn = _RowWarnings()
     extra: list[str] = []
+    reasons: list[str] = []
     if len(body) > MAX_ROWS:
         body = body[:MAX_ROWS]
-        extra.append("Imported first 200,000 rows.")
+        extra.append(f"Imported first {MAX_ROWS:,} rows.")
+        reasons.append(f"file truncated at {MAX_ROWS:,} rows")
     plain = [r for _, r in body]
+    basis = _conversions_basis(headers, plain, mapping)
 
     def cell(row: list[str], field: str) -> str:
         return row[mapping[field]] if field in mapping and mapping[field] < len(row) else ""
@@ -427,7 +482,7 @@ def parse_export(path: Path) -> dict[str, Any]:
             continue  # a "Total: Account" row (Google puts it in the first column)
         if not re.search(r"\w", name):
             continue  # blank or "--"
-        row = _parse_row(r, line, name, mapping, headers, cell, warn)
+        row = _parse_row(r, line, name, mapping, headers, cell, warn, basis)
         if row is None:
             excluded += 1
             continue
@@ -438,21 +493,27 @@ def parse_export(path: Path) -> dict[str, Any]:
     level = LEVELS.get(_norm(headers[mapping["name"]]), "campaign")
     rows, aggregated = _aggregate(rows) if level == "campaign" else (_unique_names(rows), False)
     currencies = _currencies(headers, plain, mapping)
-    basis = _conversions_basis(headers, plain, mapping)
     warnings = _warnings(headers, mapping, rows, aggregated, currencies, level, basis) + warn.lines() + extra
     if totals:
         warnings.append(f"Skipped {totals} total row(s).")
     if excluded:
         warnings.append(f"{excluded} row(s) with invalid spend were excluded from totals.")
+        reasons.append(f"{excluded} row(s) excluded for invalid spend")
     micros = _micros_warning(spend_raws)
     if micros:
         warnings.append(micros)
+        reasons.append("cost looks like micros")
+    probable = _probable_total(rows)
+    if probable:
+        warnings.append(f"Row '{sanitize_text(probable, 40)}' looks like a total row (its cost and impressions equal the "
+                        "sum of all other rows); probable total row, so totals may be double-counted.")
+        reasons.append("probable total row imported as a campaign")
     has_revenue = "revenue" in mapping
     return {
         "level": level, "conversions_basis": basis, "period": _period(headers, plain),
         "rows": [_finish(r) for r in rows], "warnings": warnings,
         "notes": ["Revenue column found"] if has_revenue else [],
-        "has_revenue": has_revenue, "totals_trusted": micros is None, "platform": _guess_platform(headers),
+        "has_revenue": has_revenue, "totals_trusted": not reasons, "totals_reasons": reasons, "platform": _guess_platform(headers),
         "columns": {f: headers[i] for f, i in mapping.items()},
         "currency": next(iter(currencies)) if len(currencies) == 1 else None,
     }

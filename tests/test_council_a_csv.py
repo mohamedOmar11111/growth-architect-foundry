@@ -153,7 +153,8 @@ def test_row_cap(tmp_path, monkeypatch):
     import commands.csv_import as mod
     monkeypatch.setattr(mod, "MAX_ROWS", 2)
     got = parse_export(write(tmp_path, HEAD + "A,1,100,1,1\nB,1,100,1,1\nC,1,100,1,1\n"))
-    assert len(got["rows"]) == 2 and "Imported first 200,000 rows." in got["warnings"]
+    assert len(got["rows"]) == 2 and f"Imported first {mod.MAX_ROWS:,} rows." in got["warnings"]
+    assert got["totals_trusted"] is False
 
 
 def test_non_csv_error_never_echoes_contents(tmp_path):
@@ -162,7 +163,7 @@ def test_non_csv_error_never_echoes_contents(tmp_path):
         parse_export(write(tmp_path, f"{secret}\nTOKEN=zzz\n", name="notes.txt"))
     msg = str(exc.value)
     assert "Could not find a campaign-name column. Columns seen: 1. Expected one of:" in msg
-    assert "abcdef" not in msg and "<redacted>" in msg
+    assert "SUPER_SECRET" not in msg and "TOKEN" not in msg and "Expected one of" in msg
 
 
 def test_explain_export(tmp_path):
