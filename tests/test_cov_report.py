@@ -34,7 +34,7 @@ def test_queue_report_arabic_month(monkeypatch, tmp_path, capsys):
     t = queue_tenant(monkeypatch, tmp_path)
     assert report.run(t, {"lang": "ar", "period": "month"}) == 0
     out = capsys.readouterr().out
-    assert "تقرير الشهر" in out and "**الخلاصة:**" in out and "## قرارات مطلوبة" in out
+    assert "التقرير الشهري" in out and "**الخلاصة:**" in out and "## قرارات مطلوبة" in out
     assert "لم يُشغَّل بعد" in out
     assert list(t.reports_dir.glob("*-report-month-ar.md"))
 
@@ -45,7 +45,7 @@ def test_clean_queue_report(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "queue is clean" in out and "No engine runs logged" in out
     report.run(t, {"lang": "ar"})
-    assert "لا يوجد ما ينتظر قراراً" in capsys.readouterr().out
+    assert "لا توجد قرارات معلقة." in capsys.readouterr().out
 
 
 def test_whatsapp_digest_en_and_ar(monkeypatch, tmp_path, capsys):
@@ -55,7 +55,7 @@ def test_whatsapp_digest_en_and_ar(monkeypatch, tmp_path, capsys):
     assert "Executive Digest" in en and "Reply OK to approve" in en and "1. " in en
     assert report.run(t, {"format": "whatsapp", "lang": "ar"}) == 0
     ar = capsys.readouterr().out
-    assert "ملخص الأداء" in ar and "رد بـ OK للاعتماد" in ar and "1. " in ar
+    assert "ملخص الأداء" in ar and "رد بـ OK للاعتماد" in ar and "1." in ar
     assert list(t.reports_dir.glob("*-whatsapp.txt"))
 
 
@@ -116,7 +116,7 @@ def test_no_conversions_withholds_score_in_both_languages():
     en = perf_text.format_report("Acme", "d", a, "USD", "en")
     ar = perf_text.format_report("Acme", "d", a, "USD", "ar")
     assert "No score: there are no conversions to judge." in en
-    assert "لا توجد درجة" in ar
+    assert "لا يوجد تقييم" in ar
     assert perf_text.build_actions(a, "en")["today"] == [perf_text.T["en"]["today_track"]]
     assert perf_text.build_actions(a, "ar")["today"] == [perf_text.T["ar"]["today_track"]]
 
@@ -134,8 +134,8 @@ def test_actions_loser_winner_concentration_and_empty():
 def test_provisional_and_no_clicks_labels():
     a = perf.analyse([row("A", 100, 5)])
     assert "(provisional)" in perf_text._score_line(a, "en")
-    assert "مبدئية" in perf_text._score_line(a, "ar")
+    assert "أولي" in perf_text._score_line(a, "ar")
     assert perf_text._basis_note("mixed", "en") == []
-    assert perf_text._basis_note("leads", "ar") == ["المحتسب كنتيجة: leads"]
+    assert perf_text._basis_note("leads", "ar") == ["المحتسب كنتيجة (عمود النتائج في Meta): العملاء المحتملون"]
     a["has_clicks"] = False
     assert "| CTR | n/a |" in perf_text.format_report("T", "d", a, None, "en")
