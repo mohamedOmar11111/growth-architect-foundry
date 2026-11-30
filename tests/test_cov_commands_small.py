@@ -23,12 +23,12 @@ def test_forecast_without_report_says_so(monkeypatch, tmp_path, capsys):
 def test_forecast_projects_and_judges_against_target(monkeypatch, tmp_path, capsys):
     t = make_tenant(monkeypatch, tmp_path, env="TARGET_CPA=10\n")   # observed CPA 1000/58 = 17.24 -> 1.72x
     import_csv(t, tmp_path)
-    opts = {"_extra": {}}
+    opts = {"_extra": {}, "days": 7}
     assert forecast.run(t, opts) == 0
     out = capsys.readouterr().out
     data = opts["_extra"]["_data"]
-    assert data["weekly_spend"] == 1000 and data["weekly_conversions"] == 58
-    assert data["monthly_spend"] == pytest.approx(4330) and data["campaigns_active"] == 3
+    assert data["period_spend"] == 1000 and data["period_conversions"] == 58
+    assert data["monthly_spend"] == pytest.approx(1000 * 30 / 7) and data["campaigns_active"] == 3
     assert data["observed_cpa"] == pytest.approx(1000 / 58) and data["target_cpa"] == 10.0
     assert "1.72x target — cut waste before scaling" in out and "not guarantees" in out
 
@@ -37,7 +37,7 @@ def test_forecast_projects_and_judges_against_target(monkeypatch, tmp_path, caps
 def test_forecast_target_bands(monkeypatch, tmp_path, capsys, target, needle):
     t = make_tenant(monkeypatch, tmp_path, env=f"TARGET_CPA={target}\n")
     import_csv(t, tmp_path)
-    forecast.run(t)
+    forecast.run(t, {"days": 7})
     assert needle in capsys.readouterr().out
 
 
@@ -45,7 +45,7 @@ def test_forecast_zero_conversions_has_no_cpa(monkeypatch, tmp_path, capsys):
     t = make_tenant(monkeypatch, tmp_path, env="TARGET_CPA=10\n")
     import_csv(t, tmp_path, "Campaign name,Delivery,Results,Impressions,Clicks (all),Amount spent (USD)\n"
                             "A,active,0,1000,10,50\n")
-    opts = {"_extra": {}}
+    opts = {"_extra": {}, "days": 7}
     forecast.run(t, opts)
     assert opts["_extra"]["_data"]["observed_cpa"] is None
     assert "Observed CPA:** n/a" in capsys.readouterr().out
@@ -65,8 +65,8 @@ def test_season_active_and_prep_window(monkeypatch, tmp_path, capsys):
     assert "ACTIVE NOW" in out and "White Friday" in out
     assert "UAE National Day" in out and "(3 days away)" in out and "PREP WINDOW OPEN" in out
     assert "Start now:** 3 days left" in out
-    assert "### Saudi National Day" not in out          # already past
-    assert "Ramadan 2027 (approx)" in out and "prep starts 2027-01-19" in out
+    assert "### Saudi National Day 2026" not in out          # already past
+    assert "Ramadan 2027 (expected, moon-dependent)" in out and "prep starts 2027-01-09" in out
     assert list(t.reports_dir.glob("*-season-plan.md"))
 
 
@@ -183,3 +183,65 @@ def test_leads_truncates_after_twenty(monkeypatch, tmp_path, capsys):
     leads.run(t)
     out = capsys.readouterr().out
     assert "**Total lead tasks:** 22" in out and "... and 2 more" in out
+
+
+# ---- slice E review fixes -------------------------------------------------------------------------
+@pytest.mark.parametrize("day,active", [
+    (datetime.datetime(2026, 11, 26, 9, 0), False),   # day before start
+    (datetime.datetime(2026, 11, 27, 9, 0), True),    # first day
+    (datetime.datetime(2026, 11, 30, 9, 0), True),    # last day (start + 4 - 1)
+    (datetime.datetime(2026, 12, 1, 9, 0), False),    # day after
+])
+def test_season_white_friday_boundaries(monkeypatch, tmp_path, capsys, day, active):
+    t = make_tenant(monkeypatch, tmp_path)
+    freeze(monkeypatch, day)
+    season.run(t)
+    out = capsys.readouterr().out
+    active_block = out.split("## Upcoming Seasons")[0]
+    assert ("### White Friday 2026" in active_block) is active
+
+
+def test_season_runs_until_is_inclusive_last_day(monkeypatch, tmp_path, capsys):
+    t = make_tenant(monkeypatch, tmp_path)
+    freeze(monkeypatch, datetime.datetime(2026, 11, 28, 9, 0))
+    season.run(t)
+    assert "Runs until: 2026-11-30" in capsys.readouterr().out
+
+
+def test_season_ramadan_does_not_overlap_eid(monkeypatch, tmp_path, capsys):
+    ramadan = next(e for e in season.SEASONS if e[0].startswith("Ramadan 2027"))
+    eid = next(e for e in season.SEASONS if e[0].startswith("Eid al-Fitr 2027"))
+    assert season._end(ramadan[1], ramadan[2]) < eid[1]
+
+
+def test_learning_events_integer_formatting(capsys):
+    from commands import calc_commands
+    assert calc_commands.cmd_learning({"cpa": 10}) == 0
+    default_out = capsys.readouterr().out
+    assert calc_commands.cmd_learning({"cpa": 10, "events": 50}) == 0
+    assert capsys.readouterr().out == default_out
+    assert "50.0" not in default_out
+
+
+def test_direct_opts_margin_buffer_and_days(monkeypatch, tmp_path, capsys):
+    from commands import calc_commands
+    base = {"price": 500, "cogs": 150}
+    assert calc_commands.cmd_breakeven({**base, "margin_buffer": 1.2}) == 0
+    capsys.readouterr()
+    assert calc_commands.cmd_breakeven({**base, "margin_buffer": 0.9}) == 2   # <1.0 buffer rejected
+    t = make_tenant(monkeypatch, tmp_path)
+    import_csv(t, tmp_path)
+    assert forecast.run(t, {"days": 10}) == 0
+    assert "10 days" in capsys.readouterr().out
+
+
+def test_live_pull_records_period_days(monkeypatch, tmp_path):
+    t = make_tenant(monkeypatch, tmp_path)
+    t.reports_dir.mkdir(parents=True, exist_ok=True)
+    (t.reports_dir / "2026-11-01-09-live-pull.md").write_text(
+        "| Google | C1 | ENABLED | 10 | 5 | 100 | 5 | 50 | 4 | 12.5 |\n", encoding="utf-8")
+    ad = state.read_ad_report(t)
+    assert ad["source"] == "live" and ad["period_days"] == 7
+    assert forecast._report_days(ad, {}) == 7
+    assert forecast._report_days({"source": "live", "period_days": 14}, {}) == 14
+    assert forecast._report_days({"source": "live"}, {}) == 7   # legacy report without the key

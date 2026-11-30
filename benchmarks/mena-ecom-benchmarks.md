@@ -6,6 +6,8 @@
 
 ## Delivery & Confirmation Rates (COD)
 
+> Industry heuristic, 2025, unverified.
+
 | Market | Confirmation rate | Delivery rate | Source |
 |---|---|---|---|
 | Egypt | 70-80% | 60-75% | Industry heuristic — aggregated from 3 MENA e-com operators (2025) |
@@ -19,6 +21,8 @@
 
 ## Average Order Values (AOV)
 
+> Industry heuristic, 2025, unverified.
+
 | Market | Typical AOV range | Currency | Source |
 |---|---|---|---|
 | Egypt | 300-800 EGP | EGP | Industry heuristic |
@@ -27,6 +31,8 @@
 | Kuwait | 15-50 KWD | KWD | Industry heuristic |
 
 ## CPM Ranges (Paid Social)
+
+> Industry heuristic, 2025, unverified.
 
 | Market | Meta CPM | TikTok CPM | Snapchat CPM | Source |
 |---|---|---|---|---|
@@ -51,25 +57,25 @@
 | Saudi Arabia (KSA) | 15% | 2026-10 | ZATCA (Zakat, Tax and Customs Authority) |
 | UAE | 5% | 2026-10 | Federal Tax Authority |
 | Egypt | 14% | 2026-10 | Egyptian Tax Authority |
-| Kuwait | 5% | 2026-10 | Kuwait Ministry of Finance |
+| Kuwait | 0% | 2026-11 | No VAT in force (PwC GCC indirect tax roundup Q3 2026; vatupdate.com 2026-07-24) |
 | Bahrain | 10% | 2026-10 | National Bureau for Revenue |
 | Oman | 5% | 2026-10 | Oman Tax Authority |
 | Qatar | 0% | 2026-10 | No VAT implemented |
-| Jordan | 16% | 2026-10 | Jordan Income and Sales Tax Department |
+| Jordan | 16% | 2026-10 | Jordan Income and Sales Tax Department (needs confirmation with the tax authority) |
 | Morocco | 20% | 2026-10 | Direction Générale des Impôts |
 | Iraq | 0% | 2026-10 | No VAT implemented |
 
-**⚠️ Tax rates change. Verify before relying on them. Not tax advice.**
+**⚠️ Tax rates change. Verify before relying on them. Not tax advice.** VAT on ad invoices is generally recoverable for VAT-registered advertisers, so a net/VAT split is informational.
 
 ## Learning Phase Thresholds
 
 | Platform | Events needed | Timeframe | Source |
 |---|---|---|---|
-| Meta | ~50 conversions | Per week, per ad set | Meta Ads Manager documentation |
-| Google | ~30 conversions | Per month, per campaign | Google Ads Help Center |
-| TikTok | ~50 conversions | Per week, per ad group | TikTok Ads Manager documentation |
+| Meta | about 50 optimization events within 7 days of the last significant edit | Per ad set | facebook.com/business/help/112167992830700 |
+| Google | ~30 conversions/month | Per campaign | Smart Bidding recommendation, not a learning-phase rule |
+| TikTok | ~50 conversions | Per week, per ad group | unsourced |
 
-**These are heuristics.** Meta says "around 50" — the real number depends on the optimization event, bid strategy, and audience size. Use 50 as a starting point, not a guarantee.
+**These are heuristics.** Meta says "about 50" — the real number depends on the optimization event, bid strategy, and audience size. Use 50 as a starting point, not a guarantee.
 
 ---
 
