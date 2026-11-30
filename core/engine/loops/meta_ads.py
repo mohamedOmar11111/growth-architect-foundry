@@ -21,7 +21,7 @@ import datetime
 import requests
 
 from tenant import TenantContext
-from utils import append_log, refresh_graph
+from utils import append_log, refresh_graph, sanitize_text
 from signals import write_signal, read_signals
 from precedent import find_duplicate
 
@@ -91,7 +91,7 @@ def _fetch_campaigns(access_token: str, ad_account_id: str) -> dict[str, dict]:
     for row in _get_all(url, params):
         budget_micros = row.get("daily_budget") or row.get("lifetime_budget") or "0"
         attrs[row["id"]] = {
-            "name": row["name"],
+            "name": sanitize_text(row["name"]),
             "status": row["status"],
             # Meta returns budget as a string, in account currency's minor
             # unit (cents for USD) — dividing by 100 assumes a 2-decimal
@@ -153,7 +153,7 @@ def _aggregate(insight_rows: list[dict], attrs: dict[str, dict], campaign_id: st
     cpa = (total_spend / total_conversions) if total_conversions else None
 
     return {
-        "name": a.get("name", campaign_id),
+        "name": sanitize_text(a.get("name", campaign_id)),
         "status": a.get("status", "UNKNOWN"),
         "budget": budget,
         "today_spend": today_spend,
