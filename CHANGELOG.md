@@ -54,6 +54,7 @@ are still untested on a real account.
   (or `Using live data ...` / `Using no ad data`); the `# Client` header moved to line 2. `--lang ar` on audit and
   diagnose still prints English and says so on stderr. `setup init --client` now rejects a name with a trailing
   newline.
+- **Plugin commands.** The slash commands now read `$ARGUMENTS` instead of positional `$1`/`$2`: on Claude Code 2.1.326 in headless mode `$1` resolved to the last word, so `/foundry:import Demo file.csv` took the file name as the client. Checked live once with `/foundry:import` (reached 45/100 grade F); other versions or interactive mode were not tested.
 - **Docs and claims.** README first run is now the 60-second `audit-file` path; the proven / not-proven table says
   that `live budget-resolve` and the ledger flow are mock-tested only and Google writes are untested on a real
   account; SECURITY.md notes pending changes counting against the cap, `budget-resolve`, and the fence as a
