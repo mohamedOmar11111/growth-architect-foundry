@@ -85,6 +85,11 @@ def _to_number(cell: str) -> float | None:
         return None
 
 
+def _unfence(cell: str) -> str:
+    """Report tables fence campaign names as «name»; analysis works on the bare name (it fences again on output)."""
+    return cell[1:-1] if len(cell) > 1 and cell[0] == "«" and cell[-1] == "»" else cell
+
+
 def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     """The most recent ad report captured for this tenant (from ad-intel,
     meta-ads, or live pull), with its campaign table parsed into numbers.
@@ -121,7 +126,7 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     for line in text.splitlines():
         if not line.startswith("|"):
             continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
+        cells = [_unfence(c.strip()) for c in line.strip("|").split("|")]
         if len(cells) != 10 or cells[0] in ("Campaign", "Platform") or set(cells[0]) <= {"-", ":"}:
             continue
         if is_live_pull:

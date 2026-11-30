@@ -476,7 +476,7 @@ def parse_export(path: Path) -> dict[str, Any]:
     spend_raws: list[tuple[str, float, float]] = []
     totals = excluded = 0
     for line, r in body:
-        name = sanitize_text(cell(r, "name"), 120)
+        name = sanitize_text(cell(r, "name"))
         if any(SKIP_NAME.match(c) for c in r[:3]):
             totals += 1
             continue  # a "Total: Account" row (Google puts it in the first column)

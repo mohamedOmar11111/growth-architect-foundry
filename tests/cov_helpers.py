@@ -3,7 +3,7 @@ from pathlib import Path
 
 PLACEHOLDER_ENV = "OPERATOR_NAME=Your Name\nGOOGLE_ADS_CLIENT_ID=your_id_here\n"
 CSV = ("Campaign name,Delivery,Results,Impressions,Clicks (all),Amount spent (USD)\n"
-       "KSA_Prospecting,active,52,50000,2500,500\nUAE_Retargeting,active,6,30000,600,300\n"
+       "KSA_Prospecting,active,52,50500,2500,500\nUAE_Retargeting,active,6,30000,600,300\n"
        "EGY_Broad,active,0,20000,100,200\n")
 
 

@@ -21,7 +21,7 @@ import datetime
 import requests
 
 from tenant import TenantContext
-from utils import append_log, refresh_graph, sanitize_text
+from utils import FENCE_NOTE, append_log, fence, refresh_graph, sanitize_text
 from signals import write_signal, read_signals
 from precedent import find_duplicate
 
@@ -170,14 +170,14 @@ def _check_alerts(summary: dict) -> list[str]:
     alerts: list[str] = []
     if summary["status"] == "ACTIVE" and summary["spend_7d"] == 0:
         alerts.append(
-            f"ZERO SPEND — {summary['name']} is ACTIVE with zero spend over "
+            f"ZERO SPEND — {fence(summary['name'])} is ACTIVE with zero spend over "
             "the last 7 days. Check ad review status and audience size."
         )
     if summary["budget"] > 0:
         burn_ratio = summary["today_spend"] / summary["budget"]
         if burn_ratio > BUDGET_BURN_THRESHOLD:
             alerts.append(
-                f"BUDGET BURN — {summary['name']} has spent "
+                f"BUDGET BURN — {fence(summary['name'])} has spent "
                 f"{burn_ratio * 100:.0f}% of today's daily budget already."
             )
     return alerts
@@ -187,6 +187,7 @@ def _format_report(tenant: TenantContext, summaries: dict[str, dict], alerts: li
     now = datetime.datetime.now()
     lines = [
         f"# {tenant.name} — Meta Ads Daily Check — {now.strftime('%Y-%m-%d %H:%M')}",
+        FENCE_NOTE,
         "",
         "Scope: all campaigns on this tenant's Meta Ads account. Read-only, "
         "no live changes.",
@@ -204,7 +205,7 @@ def _format_report(tenant: TenantContext, summaries: dict[str, dict], alerts: li
     for s in summaries.values():
         cpa_str = f"{s['cpa_7d']:.2f}" if s["cpa_7d"] is not None else "—"
         lines.append(
-            f"| {s['name']} | {s['status']} | {s['budget']:.2f} | "
+            f"| {fence(s['name'])} | {s['status']} | {s['budget']:.2f} | "
             f"{s['today_spend']:.2f} | {s['impressions_7d']:,} | "
             f"{s['clicks_7d']:,} | {s['ctr_7d']:.2f}% | {s['spend_7d']:.2f} | "
             f"{s['conversions_7d']:.1f} | {cpa_str} |"
@@ -225,7 +226,7 @@ def _signal_content_opportunities(tenant: TenantContext, summaries: dict[str, di
         if s["ctr_7d"] < CONTENT_OPPORTUNITY_CTR or s["clicks_7d"] < CONTENT_OPPORTUNITY_MIN_CLICKS:
             continue
 
-        candidate_text = f"Campaign '{s['name']}' is converting attention well"
+        candidate_text = f"Campaign {fence(s['name'])} is converting attention well"
         if find_duplicate(candidate_text, pending, text_key="summary_line") is not None:
             continue
 
@@ -237,12 +238,12 @@ def _signal_content_opportunities(tenant: TenantContext, summaries: dict[str, di
             priority="medium",
             action_needed=True,
             summary=(
-                f"Campaign '{s['name']}' is converting attention well: "
+                f"Campaign {fence(s['name'])} is converting attention well: "
                 f"{s['ctr_7d']:.2f}% CTR over {s['clicks_7d']:,} clicks "
                 "(last 7 days, Meta)."
             ),
             detail=(
-                f"Meta Ads campaign '{s['name']}' (tenant: {tenant.name}) "
+                f"Meta Ads campaign {fence(s['name'])} (tenant: {tenant.name}) "
                 f"logged {s['ctr_7d']:.2f}% CTR on {s['impressions_7d']:,} "
                 f"impressions / {s['clicks_7d']:,} clicks over the last 7 "
                 f"days, {s['spend_7d']:.2f} spent, "
@@ -253,7 +254,7 @@ def _signal_content_opportunities(tenant: TenantContext, summaries: dict[str, di
             ),
             suggested_action=(
                 f"Draft a supporting organic post/reel that expands on the "
-                f"'{s['name']}' ad angle — same audience intent, no paid "
+                f"{fence(s['name'])} ad angle — same audience intent, no paid "
                 "spend required to test it organically."
             ),
             slug=f"{tenant.name}-meta-content-opportunity-{s['name']}",

@@ -19,7 +19,7 @@ from google.ads.googleads.client import GoogleAdsClient
 from google.ads.googleads.errors import GoogleAdsException
 
 from tenant import TenantContext
-from utils import append_log, refresh_graph
+from utils import FENCE_NOTE, append_log, fence, refresh_graph, sanitize_text
 from signals import write_signal, read_signals
 from precedent import find_duplicate
 
@@ -78,7 +78,7 @@ def _fetch_campaigns(client: GoogleAdsClient, customer_id: str) -> dict[str, dic
         response = ga_service.search(customer_id=customer_id, query=query)
         for row in response:
             attrs[str(row.campaign.id)] = {
-                "name": row.campaign.name,
+                "name": sanitize_text(row.campaign.name),
                 "status": row.campaign.status.name,
                 "budget_micros": row.campaign_budget.amount_micros,
             }
@@ -132,7 +132,7 @@ def _aggregate(metric_rows: list[dict], attrs: dict[str, dict], campaign_id: str
     cpa = (total_cost / total_conversions) if total_conversions else None
 
     return {
-        "name": a.get("name", campaign_id),
+        "name": sanitize_text(a.get("name", campaign_id)),
         "status": a.get("status", "UNKNOWN"),
         "budget": budget,
         "today_cost": today_cost,
@@ -149,14 +149,14 @@ def _check_alerts(summary: dict) -> list[str]:
     alerts: list[str] = []
     if summary["status"] == "ENABLED" and summary["cost_7d"] == 0:
         alerts.append(
-            f"ZERO SPEND — {summary['name']} is ENABLED with zero spend over "
+            f"ZERO SPEND — {fence(summary['name'])} is ENABLED with zero spend over "
             "the last 7 days. Check ad approval status and keyword eligibility."
         )
     if summary["budget"] > 0:
         burn_ratio = summary["today_cost"] / summary["budget"]
         if burn_ratio > BUDGET_BURN_THRESHOLD:
             alerts.append(
-                f"BUDGET BURN — {summary['name']} has spent "
+                f"BUDGET BURN — {fence(summary['name'])} has spent "
                 f"{burn_ratio * 100:.0f}% of today's daily budget already."
             )
     return alerts
@@ -166,6 +166,7 @@ def _format_report(tenant: TenantContext, summaries: dict[str, dict], alerts: li
     now = datetime.datetime.now()
     lines = [
         f"# {tenant.name} — Google Ads Daily Check — {now.strftime('%Y-%m-%d %H:%M')}",
+        FENCE_NOTE,
         "",
         "Scope: all ENABLED/PAUSED campaigns on this tenant's Google Ads "
         "account. Read-only, no live changes.",
@@ -186,7 +187,7 @@ def _format_report(tenant: TenantContext, summaries: dict[str, dict], alerts: li
     for s in summaries.values():
         cpa_str = f"{s['cpa_7d']:.2f}" if s["cpa_7d"] is not None else "—"
         lines.append(
-            f"| {s['name']} | {s['status']} | {s['budget']:.2f} | "
+            f"| {fence(s['name'])} | {s['status']} | {s['budget']:.2f} | "
             f"{s['today_cost']:.2f} | {s['impressions_7d']:,} | "
             f"{s['clicks_7d']:,} | {s['ctr_7d']:.2f}% | {s['cost_7d']:.2f} | "
             f"{s['conversions_7d']:.1f} | {cpa_str} |"
@@ -217,10 +218,10 @@ def _signal_content_opportunities(tenant: TenantContext, summaries: dict[str, di
         if s["clicks_7d"] < CONTENT_OPPORTUNITY_MIN_CLICKS:
             continue
 
-        candidate_text = f"Campaign '{s['name']}' is converting attention well"
+        candidate_text = f"Campaign {fence(s['name'])} is converting attention well"
         duplicate = find_duplicate(candidate_text, pending, text_key="summary_line")
         if duplicate is not None:
-            print(f"[{tenant.name}] ad-intel: skipping '{s['name']}' — "
+            print(f"[{tenant.name}] ad-intel: skipping {fence(s['name'])} — "
                   f"already covered by pending signal "
                   f"'{duplicate['_path'].name}'")
             continue
@@ -233,12 +234,12 @@ def _signal_content_opportunities(tenant: TenantContext, summaries: dict[str, di
             priority="medium",
             action_needed=True,
             summary=(
-                f"Campaign '{s['name']}' is converting attention well: "
+                f"Campaign {fence(s['name'])} is converting attention well: "
                 f"{s['ctr_7d']:.2f}% CTR over {s['clicks_7d']:,} clicks "
                 "(last 7 days)."
             ),
             detail=(
-                f"Google Ads campaign '{s['name']}' (tenant: {tenant.name}) "
+                f"Google Ads campaign {fence(s['name'])} (tenant: {tenant.name}) "
                 f"logged {s['ctr_7d']:.2f}% CTR on {s['impressions_7d']:,} "
                 f"impressions / {s['clicks_7d']:,} clicks over the last 7 "
                 f"days, SAR {s['cost_7d']:.2f} spent, "
@@ -251,7 +252,7 @@ def _signal_content_opportunities(tenant: TenantContext, summaries: dict[str, di
             ),
             suggested_action=(
                 f"Draft a supporting blog/social content brief that expands "
-                f"on the '{s['name']}' ad angle for organic reach — same "
+                f"on the {fence(s['name'])} ad angle for organic reach — same "
                 "audience intent, no paid spend required to test it."
             ),
             slug=f"{tenant.name}-content-opportunity-{s['name']}",

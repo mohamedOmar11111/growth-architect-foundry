@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import Any
 
 from tenant import TenantContext, TenantConfigError
-from utils import append_log, sanitize_text
+from utils import FENCE_NOTE, append_log, fence, sanitize_text
 
 GRAPH_API_VERSION = "v25.0"  # v21.0 expires 2027-01-21; v25.0 is supported to 2028-07-29
 MAX_META_PAGES = 50  # 50 pages x 200 rows; beyond this we refuse rather than report partial data
@@ -693,6 +693,7 @@ def _cmd_pull(tenant: TenantContext, campaigns: dict[str, dict]) -> int:
 
     lines = [
         f"# {tenant.name} — Live Campaigns — {now.strftime('%Y-%m-%d %H:%M')}",
+        FENCE_NOTE,
         "",
         f"**Source:** live API pull ({len(campaigns)} campaign(s) across "
         f"{len({v['platform'] for v in campaigns.values()})} platform(s))",
@@ -704,7 +705,7 @@ def _cmd_pull(tenant: TenantContext, campaigns: dict[str, dict]) -> int:
         platform, cid = _parse_platform_key(key)
         cpa_str = f"{c['cpa']:.2f}" if c["cpa"] is not None else "—"
         lines.append(
-            f"| {platform} | {c['name']} | {c['status']} | {c['budget']:.2f} | "
+            f"| {platform} | {fence(c['name'])} | {c['status']} | {c['budget']:.2f} | "
             f"{c['cost']:.2f} | {c['impressions']:,} | {c['clicks']:,} | "
             f"{c['ctr']:.2f}% | {c['conversions']:.0f} | {cpa_str} |"
         )
@@ -733,6 +734,7 @@ def _cmd_optimize(tenant: TenantContext, campaigns: dict[str, dict],
 
     lines = [
         f"# {tenant.name} — Optimize Recommendations — {now.strftime('%Y-%m-%d %H:%M')}",
+        FENCE_NOTE,
         "",
         "Every recommendation below is an estimate. No changes are made "
         "without --confirm. Budget changes are capped at 20% per action "
@@ -794,7 +796,7 @@ def _cmd_optimize(tenant: TenantContext, campaigns: dict[str, dict],
         change_str = f"{r['budget_change']:+.2f}" if r["budget_change"] else "—"
         proposed_str = f"{r['proposed_budget']:.2f}" if r["budget_change"] else "—"
         lines.append(
-            f"| {r['platform']}:{r['name']} | **{r['action'].upper()}** | "
+            f"| {r['platform']}:{fence(r['name'])} | **{r['action'].upper()}** | "
             f"{r['reason']} | {r['current_budget']:.2f} | {proposed_str} | {change_str} |"
         )
 

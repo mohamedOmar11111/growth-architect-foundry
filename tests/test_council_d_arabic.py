@@ -111,8 +111,8 @@ def test_whatsapp_latin_leading_lines_get_rlm_and_names_are_isolated():
     a = perf.analyse([row("Broad KSA", 500, 0), row("B", 500, 50)])
     out = perf_text.format_whatsapp("Acme", "d", a, "USD", "ar")
     stop = next(x for x in out.splitlines() if "Broad KSA" in x and "أنفقنا" in x)
-    assert stop.startswith("•‏ ") and "⁨Broad KSA⁩" in stop
-    assert strip_marks(stop) == "• Broad KSA: أنفقنا 500.00 دولار، بدون تحويلات"
+    assert stop.startswith("•‏ ") and "⁨«Broad KSA»⁩" in stop
+    assert strip_marks(stop) == "• «Broad KSA»: أنفقنا 500.00 دولار، بدون تحويلات"
     assert "⁨Acme⁩" in out.splitlines()[0]
 
 
@@ -155,7 +155,7 @@ def test_summary_wording_grade_and_currency():
 def test_join_names_arabic_style():
     assert ar_join(["A"]) == "A" and ar_join(["A", "B"]) == "A و B" and ar_join(["A", "B", "C"]) == "A، B و C"
     a = perf.analyse([row("X1", 100, 0), row("X2", 100, 0), row("Ok", 600, 60)])
-    assert "⁨X1⁩ و ⁨X2⁩" in perf_text.build_actions(a, "ar")["today"][0]
+    assert "⁨«X1»⁩ و ⁨«X2»⁩" in perf_text.build_actions(a, "ar")["today"][0]
 
 
 @pytest.mark.parametrize("code, word", [("SAR", "ريال"), ("AED", "درهم"), ("EGP", "جنيه"), ("USD", "دولار"),

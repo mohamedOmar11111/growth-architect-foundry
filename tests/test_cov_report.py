@@ -85,7 +85,7 @@ def test_csv_report_en_ar_whatsapp(monkeypatch, tmp_path, capsys):
     capsys.readouterr()
     assert report.run(t, {"lang": "en"}) == 0
     en = capsys.readouterr().out
-    assert "Performance Report" in en and "| EGY_Broad |" in en and "Stop" in en and "Draft:" in en
+    assert "Performance Report" in en and "| «EGY_Broad» |" in en and "Stop" in en and "Draft:" in en
     assert report.run(t, {"lang": "ar"}) == 0
     ar = capsys.readouterr().out
     assert "تقرير الأداء" in ar and "**الخلاصة:**" in ar and "أوقف" in ar and "مسودة" in ar
@@ -106,7 +106,7 @@ def test_audit_text_scores_roles_and_fixes():
     a = perf.analyse([row("A", 500, 50), row("B", 300, 6), row("C", 200, 0)])
     out = perf_text.format_audit("Acme", "2026-11-01", a, "USD", "mobile_app_install")
     assert "Performance Audit" in out and "## Score components" in out
-    assert "| C |" in out and "| Stop |" in out and "| Scale |" in out
+    assert "| «C» |" in out and "| Stop |" in out and "| Scale |" in out
     assert "Results counted as: mobile_app_install" in out
     assert "Confidence" in out
 
@@ -124,9 +124,9 @@ def test_no_conversions_withholds_score_in_both_languages():
 def test_actions_loser_winner_concentration_and_empty():
     a = perf.analyse([row("A", 1500, 150), row("B", 500, 20)], target_cpa=20)
     acts = perf_text.build_actions(a, "en")
-    assert "Cut the budget of B by 20%." in acts["today"][0]
-    assert any("Raise A" in x for x in acts["test"]) and any("second campaign" in x for x in acts["test"])
-    assert acts["stop"][0].startswith("B:")
+    assert "Cut the budget of «B» by 20%." in acts["today"][0]
+    assert any("Raise «A»" in x for x in acts["test"]) and any("second campaign" in x for x in acts["test"])
+    assert acts["stop"][0].startswith("«B»:")
     ok = perf_text.build_actions(perf.analyse([row("A", 100, 50), row("B", 100, 45)], target_cpa=2.2), "ar")
     assert ok["stop"] == [perf_text.T["ar"]["stop_none"]]
 
