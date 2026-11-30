@@ -53,9 +53,10 @@ def test_baseline_ignores_old_and_other_campaigns():
 
 def test_repeated_steps_cannot_compound_past_cap(tmp_path):
     tenant = make_tenant(tmp_path, META_ENV)
-    campaigns = {"meta:1": {"name": "c", "budget": 100.0, "platform": "meta"}}
+    campaigns = {"meta:1": {"name": "c", "budget": 100.0, "status": "ACTIVE", "platform": "meta"}}
     with patch.object(live, "_meta_update_budget", return_value=(True, "ok")), \
          patch.object(live, "_human_approved", return_value=True), \
+         patch.object(live, "_refetch_campaign", side_effect=lambda t, k: dict(campaigns[k])), \
          patch.object(live, "append_log"):
         assert live._cmd_budget(tenant, campaigns, {"campaign_id": "meta:1", "new_budget": 120, "confirm": True}) == 0
         campaigns["meta:1"]["budget"] = 120.0           # account now reflects step 1
@@ -154,7 +155,8 @@ def test_google_pause_sends_paused_status_mask(tmp_path):
 def test_google_budget_converts_to_micros(tmp_path):
     tenant = make_tenant(tmp_path, GOOGLE_ENV)
     client = MagicMock()
-    row = SimpleNamespace(campaign=SimpleNamespace(campaign_budget="customers/1/campaignBudgets/7"))
+    row = SimpleNamespace(campaign=SimpleNamespace(campaign_budget="customers/1/campaignBudgets/7"),
+                          campaign_budget=SimpleNamespace(explicitly_shared=False, reference_count=1))
     client.get_service.return_value.search.return_value = [row]
     with patch.object(live, "_google_client", return_value=client):
         ok, _ = live._google_update_budget(tenant, "42", 12.5)
@@ -214,6 +216,7 @@ def test_pause_confirm_gate_and_success(tmp_path):
     campaigns = {"meta:1": {"name": "c", "status": "ACTIVE", "cost": 1.0, "conversions": 0, "platform": "meta"}}
     with patch.object(live, "_meta_pause_campaign", return_value=(True, "ok")) as pause, \
          patch.object(live, "_human_approved", return_value=True), \
+         patch.object(live, "_refetch_campaign", side_effect=lambda t, k: dict(campaigns[k])), \
          patch.object(live, "append_log"):
         assert live._cmd_pause(tenant, campaigns, {"campaign_id": "meta:1"}) == 0
         pause.assert_not_called()
@@ -246,7 +249,7 @@ def test_meta_mutator_failure_does_not_leak_token(tmp_path):
     tenant = make_tenant(tmp_path, {"META_ACCESS_TOKEN": "SECRET123", "META_AD_ACCOUNT_ID": "1"})
     with patch("requests.post", side_effect=requests.ConnectionError("failed ?access_token=SECRET123")):
         ok, msg = live._meta_pause_campaign(tenant, "9")
-    assert ok is False and "SECRET123" not in msg
+    assert ok is live.UNKNOWN and "SECRET123" not in msg
 
 
 def test_confirm_with_a_value_does_not_authorise_writes(tmp_path):
