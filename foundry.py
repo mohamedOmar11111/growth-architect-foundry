@@ -125,6 +125,7 @@ GROUPS: dict[str, dict[str, dict]] = {
         "optimize": {"module": "live", "tenant": True},
         "pause":   {"module": "live", "tenant": True},
         "budget":  {"module": "live", "tenant": True},
+        "budget-resolve": {"module": "live", "tenant": True},
     },
     "content": {
         "pipeline": {"module": "content", "tenant": True},
@@ -251,6 +252,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--confirm", nargs="?", const=True, default=False,
                         help="Live writes: bare flag required (pause, budget). "
                              "Economics: confirmation rate, e.g. --confirm 0.85.")
+    parser.add_argument("--applied", action="store_true",
+                        help="live budget-resolve: mark the pending change as applied.")
+    parser.add_argument("--failed", action="store_true",
+                        help="live budget-resolve: mark the pending change as failed.")
     parser.add_argument("--days", dest="days", type=_positive_int, default=None,
                         help="Look-back window in days (whole number > 0) for forecasts.")
     parser.add_argument("--margin-buffer", dest="margin_buffer", type=_margin_buffer, default=None,
@@ -643,6 +648,8 @@ def _execute(args: argparse.Namespace, extra: dict) -> int:
         "campaign_id": args.campaign_id,
         "new_budget": args.new_budget,
         "confirm": args.confirm,
+        "applied": args.applied,
+        "failed": args.failed,
         "as_json": args.as_json,
         "days": args.days,
         "margin_buffer": args.margin_buffer,

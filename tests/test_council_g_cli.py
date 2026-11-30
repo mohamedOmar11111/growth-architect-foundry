@@ -238,3 +238,29 @@ def test_json_mode_for_audit_file_keeps_one_envelope(tmp_path):
     r = run(tmp_path, "audit-file", "--sample", "--json")
     env = json.loads(r.stdout)
     assert r.returncode == 0 and env["command"] == "audit-file" and env["data"]["client"] == "Sample"
+
+
+# ── integrator: live budget-resolve routing, import --dry-run end to end ───
+def test_live_budget_resolve_is_routed_and_refuses_without_a_tty(acme):
+    import datetime
+    reports = acme / "02_Active_Clients" / "Acme" / "04_Reports"
+    reports.mkdir(exist_ok=True)
+    ts = datetime.datetime.now().isoformat(timespec="seconds")
+    ledger = reports / "budget-ledger.json"
+    ledger.write_text(json.dumps([{"ts": ts, "key": "meta:1", "from": 100.0, "to": 120.0,
+                                   "status": "pending", "id": "abc"}]))
+    r = run(acme, "live", "budget-resolve", "--client", "Acme", "--campaign-id", "meta:1",
+            "--applied", "--confirm")
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert json.loads(ledger.read_text())[0]["status"] == "pending"
+    r = run(acme, "live", "budget-resolve", "--client", "Acme", "--campaign-id", "meta:1", "--confirm")
+    assert r.returncode == 2  # neither --applied nor --failed
+
+
+def test_campaigns_import_dry_run_explains_and_writes_nothing(acme):
+    reports = acme / "02_Active_Clients" / "Acme" / "04_Reports"
+    before = sorted(p.name for p in reports.rglob("*")) if reports.exists() else []
+    r = run(acme, "campaigns", "import", "--client", "Acme", "--file", str(SAMPLE), "--dry-run")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "campaign" in r.stdout.lower() and "Traceback" not in r.stderr
+    assert (sorted(p.name for p in reports.rglob("*")) if reports.exists() else []) == before == []
