@@ -116,6 +116,8 @@ def build(out: Path) -> Path:
     manifest = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     manifest.pop("commands", None)  # slash commands call ${CLAUDE_PLUGIN_ROOT}; not used on the web
     (plugin_root / ".claude-plugin").mkdir(parents=True)
+    shutil.copytree(REPO / "hooks", plugin_root / "hooks",
+                    ignore=shutil.ignore_patterns("__pycache__"))  # manifest's hooks block points here
     (plugin_root / ".claude-plugin" / "plugin.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     _zip_dir(plugin_root, out / "foundry-plugin.zip")
 

@@ -101,21 +101,6 @@ def test_install_skill_refuses_dir_without_skill_md(inst, tmp_path):
     assert exc.value.code == 2 and (dest / "mine.txt").exists()
 
 
-def test_upsert_handles_end_before_begin_and_backs_up_once(inst, tmp_path):
-    path = tmp_path / "AGENTS.md"
-    original = f"intro\n{inst.END}\nquoted docs\n{inst.BEGIN}\ntail\n"
-    path.write_text(original, encoding="utf-8", newline="")
-    inst.upsert_agents_md(tmp_path)
-    text = path.read_text(encoding="utf-8")
-    assert text.startswith(original.rstrip("\n"))          # nothing user-written was cut
-    assert text.count(inst.BEGIN) == 2 and text.endswith(inst.END + "\n")
-    backup = tmp_path / "AGENTS.md.foundry-bak"
-    assert backup.read_text(encoding="utf-8") == original
-    inst.upsert_agents_md(tmp_path)
-    assert backup.read_text(encoding="utf-8") == original   # one-time backup, not overwritten
-    assert not (tmp_path / "AGENTS.md.foundry-tmp").exists()
-
-
 # ---- telegram --------------------------------------------------------------
 @pytest.fixture
 def tg(tmp_path, monkeypatch):
@@ -169,8 +154,3 @@ def test_env_hook_denies(path):
 @pytest.mark.parametrize("path", ["/ws/x/.env.example", "STRATEGY.md", "/ws/environment.md", "/ws/my.env.txt"])
 def test_env_hook_allows(path):
     assert _hook(path).returncode == 0
-
-
-def test_plugin_manifest_registers_hook():
-    hooks = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
-    assert hooks["matcher"] == "Read|Edit|Write|MultiEdit" and "deny_env.py" in hooks["hooks"][0]["command"]

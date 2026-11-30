@@ -29,23 +29,51 @@ def _patched(text: str) -> str:
     return text.replace(SENTINEL, REPO.as_posix())
 
 
+def _is_redirected(path: Path) -> bool:
+    """Symlink, or a Windows junction (realpath differs from abspath)."""
+    if path.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(path)):
+        return True
+    return os.path.realpath(path) != os.path.abspath(path)
+
+
+def _refuse(message: str) -> None:
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
+
+
 def _refuse_symlink(*paths: Path) -> None:
-    """Never write through a symlink: it could redirect the install anywhere."""
+    """Never write through a symlink/junction: it could redirect the install anywhere."""
     for path in paths:
-        if path.is_symlink():
-            print(f"Refusing: {path} is a symlink.", file=sys.stderr)
-            raise SystemExit(2)
+        if _is_redirected(path):
+            _refuse(f"Refusing: {path} is a symlink or junction.")
+
+
+def _check_skill(base: Path) -> Path:
+    agents, skills = base / ".agents", base / ".agents" / "skills"
+    dest = skills / SKILL
+    _refuse_symlink(base, agents, skills, dest)
+    if dest.exists() and not (dest / "SKILL.md").is_file():
+        _refuse(f"{dest} exists and is not a Foundry skill; refusing to overwrite.")
+    return dest
+
+
+def _check_agents_md(workspace: Path) -> Path:
+    path = workspace / "AGENTS.md"
+    _refuse_symlink(path, path.with_name(path.name + ".foundry-bak"), path.with_name(path.name + ".foundry-tmp"))
+    if path.exists():
+        text = path.read_text(encoding="utf-8")
+        if BEGIN in text or END in text:
+            start, end = text.find(BEGIN), text.find(END)
+            if not 0 <= start < end or text.count(BEGIN) != 1 or text.count(END) != 1:
+                _refuse(f"Refusing: the foundry:begin/foundry:end markers in {path} are missing, "
+                        "duplicated or out of order. Fix or remove them by hand, then re-run.")
+    return path
 
 
 def install_skill(base: Path) -> Path:
     """Copy the skill to <base>/.agents/skills/<name>/ with FOUNDRY_HOME filled in."""
-    agents, skills = base / ".agents", base / ".agents" / "skills"
-    dest = skills / SKILL
-    _refuse_symlink(agents, skills, dest)
+    dest = _check_skill(base)
     if dest.exists():
-        if not (dest / "SKILL.md").is_file() or dest.name != SKILL:
-            print(f"{dest} exists and is not a Foundry skill; refusing to overwrite.", file=sys.stderr)
-            raise SystemExit(2)
         shutil.rmtree(dest)
     shutil.copytree(REPO / "skills" / SKILL, dest, symlinks=True)
     skill_md = dest / "SKILL.md"
@@ -62,14 +90,17 @@ def _managed_block() -> str:
 
 def _write_atomic(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".foundry-tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        _refuse(f"Could not write {path}: {exc}. Is it read-only?")
 
 
 def upsert_agents_md(workspace: Path) -> Path:
     """Add or refresh the managed block in <workspace>/AGENTS.md, keeping user content."""
-    path = workspace / "AGENTS.md"
-    _refuse_symlink(path, path.with_name(path.name + ".foundry-bak"), path.with_name(path.name + ".foundry-tmp"))
+    path = _check_agents_md(workspace)
     block = _managed_block()
     if not path.exists():
         _write_atomic(path, block + "\n")
@@ -77,10 +108,13 @@ def upsert_agents_md(workspace: Path) -> Path:
     text = path.read_text(encoding="utf-8")
     backup = path.with_name(path.name + ".foundry-bak")
     if not backup.exists():
-        backup.write_text(text, encoding="utf-8")
-    start, end = text.find(BEGIN), text.find(END)
-    if 0 <= start < end:
-        text = text[:start] + block + text[end + len(END):]
+        try:
+            backup.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            _refuse(f"Could not write backup {backup}: {exc}")
+    start = text.find(BEGIN)
+    if start >= 0:
+        text = text[:start] + block + text[text.index(END) + len(END):]
     else:
         text = text.rstrip("\n") + "\n\n" + block + "\n"
     _write_atomic(path, text)
@@ -101,6 +135,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     base = Path.home() if args.scope == "user" else workspace
+    _check_skill(base)  # validate every target before touching anything
+    if args.scope == "project":
+        _check_agents_md(workspace)
     skill_dir = install_skill(base)
     print(f"Installed skill: {skill_dir}")
     if args.scope == "project":
