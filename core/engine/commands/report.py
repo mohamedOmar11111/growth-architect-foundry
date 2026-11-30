@@ -353,6 +353,15 @@ def format_whatsapp_report(tenant: TenantContext, snap: dict, data: dict,
 def _run_csv(tenant: TenantContext, opts: dict, snap: dict, lang: str, fmt: str) -> int:
     """CSV mode: a client-facing performance readout from the imported export, not the operator queue."""
     ad = snap["ad_report"]
+    if not ad["totals_trusted"]:
+        report = f"# {tenant.name}\n\n{perf_text.untrusted_text(ad, lang)}\n"
+        suffix = f"-report-{lang}-whatsapp.txt" if fmt == "whatsapp" else f"-report-{lang}.md"
+        report_path = tenant.reports_dir / f"{snap['now'].strftime('%Y-%m-%d-%H')}{suffix}"
+        report_path.write_text(report, encoding="utf-8")
+        print(report)
+        print(f"\n[{tenant.name}] report: written -> {report_path} — NOT SCORED, import untrusted.")
+        append_log(tenant.name, "report", "CSV report NOT SCORED: import untrusted", report_path)
+        return 0
     analysis = perf.analyse_report(ad, resolve_target_cpa(tenant, opts))
     date = snap["now"].strftime("%Y-%m-%d")
     if fmt == "whatsapp":

@@ -269,6 +269,17 @@ def format_audit(tenant: TenantContext, snap: dict, audit: dict) -> str:
 def _run_csv(tenant: TenantContext, opts: dict | None, snap: dict) -> int:
     """CSV mode: no credentials by design, so grade the imported campaign data instead of the setup."""
     ad = snap["ad_report"]
+    if not ad["totals_trusted"]:
+        report = f"# {tenant.name} — Account Audit\n\n{perf_text.untrusted_text(ad)}\n"
+        report_path = tenant.reports_dir / f"{snap['now'].strftime('%Y-%m-%d-%H')}-audit.md"
+        report_path.write_text(report, encoding="utf-8")
+        if opts is not None:
+            opts.get("_extra", {})["_data"] = {"mode": "csv", "total": None, "grade": None,
+                                               "totals_trusted": False, "totals_reasons": ad["totals_reasons"]}
+        print(report)
+        print(f"\n[{tenant.name}] audit: report written -> {report_path}")
+        append_log(tenant.name, "audit", "CSV audit NOT SCORED: import untrusted", report_path)
+        return 0
     analysis = perf.analyse_report(ad, resolve_target_cpa(tenant, opts))
     report = perf_text.format_audit(tenant.name, snap["now"].strftime("%Y-%m-%d %H:%M"), analysis, ad["currency"],
                                     ad["conversions_basis"])

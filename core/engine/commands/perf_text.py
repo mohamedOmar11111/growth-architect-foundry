@@ -22,6 +22,26 @@ BASIS_AR = (("messaging", "المحادثات المبدوءة"), ("purchase", "
 BASIS_UNKNOWN_AR = "غير محدد"
 
 
+def untrusted_notice(ad: dict, lang: str = "en") -> str | None:
+    """The one line that replaces score, totals and CPA when the import's totals cannot be trusted."""
+    if ad.get("totals_trusted", True):
+        return None
+    why = "; ".join(ad.get("totals_reasons") or []) or "reason not recorded"
+    if lang == "ar":
+        return (f"لم يُحتسب التقييم: الاستيراد غير موثوق - {why}. "
+                "صحّح ملف التصدير أو أعد الاستيراد؛ الإجماليات وتكلفة الاكتساب والتقييم محجوبة.")
+    return (f"NOT SCORED: import untrusted - {why}. "
+            "Fix the export or re-import; totals, CPA and the score are withheld.")
+
+
+def untrusted_text(ad: dict, lang: str = "en") -> str:
+    """Whole output for an untrusted import: the notice plus where the import warnings live."""
+    ref = ad["path"].name if ad.get("path") else "the import report"
+    pointer = (f"التحذيرات التفصيلية: قسم Import warnings في {ref}" if lang == "ar"
+               else f"Import warnings: see the 'Import warnings' section of {ref}")
+    return f"{untrusted_notice(ad, lang)}\n{pointer}"
+
+
 def basis_ar(basis: str) -> str:
     key = basis.lower()
     return next((word for needle, word in BASIS_AR if needle in key), BASIS_UNKNOWN_AR)

@@ -113,6 +113,9 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
     level = re.search(r"Row level: ([a-z ]+)\.", text)
     period = re.search(r"period (\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2})", scope)
     source_file = re.search(r"imported from `([^`]+)`", scope)
+    trust = re.search(r"^Totals trusted: (yes|no)(?: \((.*)\))?$", text, re.MULTILINE)
+    totals_trusted = trust is None or trust.group(1) == "yes"  # no line = an older import: keep trusting it
+    totals_reasons = [r.strip() for r in (trust.group(2) or "").split(";") if r.strip()] if trust else []
     # Results of one real conversion type (e.g. mobile_app_install) are trusted; mixed/unknown ones are not.
     from_results = basis_name in ("mixed", "unknown", "non_conversion")
     for line in text.splitlines():
@@ -166,6 +169,8 @@ def read_ad_report(tenant: TenantContext) -> dict[str, Any] | None:
         "period_days": None if scope else LIVE_PULL_DAYS,   # live pulls query LAST_7_DAYS; recorded, not assumed
         "has_clicks": "clicks <-" in text or not scope,   # an export without a clicks column has unknown CTR, not 0%
         "age_days": _report_age_days(path),
+        "totals_trusted": totals_trusted,
+        "totals_reasons": totals_reasons,
         "rows": rows,
         "totals": {
             "cost": total_cost,
