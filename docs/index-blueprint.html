@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Growth Architect Foundry — Multi-Agent Growth Kernel</title>
+  <link rel="stylesheet" href="hallmark.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      background-color: var(--color-paper, #0b192c);
+      color: var(--color-ink, #ffffff);
+      font-family: 'IBM Plex Sans', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: clip;
+      border: 8px solid #1e3e62;
+    }
+    .blueprint-grid {
+      background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .nav-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1.5rem 3rem;
+      border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+      font-family: 'IBM Plex Mono', monospace;
+    }
+    .nav-strip a {
+      color: #ffffff;
+      text-decoration: none;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-size: 0.9rem;
+    }
+    .hero-poster {
+      padding: 6rem 3rem;
+      max-width: 1400px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 4rem;
+      align-items: center;
+    }
+    .hero-poster h1 {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 4rem;
+      line-height: 1.05;
+      text-transform: uppercase;
+      letter-spacing: -0.02em;
+      margin-bottom: 1.5rem;
+      border-left: 4px solid #38bdf8;
+      padding-left: 1.5rem;
+    }
+    .hero-poster p {
+      font-size: 1.25rem;
+      color: #93c5fd;
+      margin-bottom: 2.5rem;
+      line-height: 1.5;
+    }
+    .blueprint-card {
+      background: rgba(15, 32, 67, 0.8);
+      border: 2px solid rgba(56, 189, 248, 0.3);
+      padding: 2.5rem;
+      position: relative;
+    }
+    .blueprint-card::before {
+      content: "SPEC // 31-CMD-KERNEL";
+      position: absolute;
+      top: -12px;
+      left: 20px;
+      background: #0b192c;
+      padding: 0 10px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.75rem;
+      color: #38bdf8;
+      letter-spacing: 0.15em;
+    }
+    .cmd-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.9rem;
+    }
+    .cmd-item {
+      background: rgba(255, 255, 255, 0.03);
+      padding: 0.75rem 1rem;
+      border: 1px dashed rgba(56, 189, 248, 0.2);
+    }
+    .section-block {
+      padding: 5rem 3rem;
+      max-width: 1400px;
+      margin: 0 auto;
+      border-top: 2px solid rgba(255, 255, 255, 0.1);
+    }
+    .section-block h2 {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 2.5rem;
+      text-transform: uppercase;
+      margin-bottom: 3rem;
+      letter-spacing: 0.05em;
+    }
+    .specs-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2rem;
+    }
+    .spec-box {
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 2rem;
+      background: rgba(0, 0, 0, 0.2);
+    }
+    .spec-box h3 {
+      font-family: 'IBM Plex Mono', monospace;
+      color: #38bdf8;
+      margin-top: 0;
+      font-size: 1.1rem;
+    }
+    .footer-blueprint {
+      padding: 4rem 3rem;
+      border-top: 2px solid rgba(255, 255, 255, 0.2);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.85rem;
+      display: flex;
+      justify-content: space-between;
+      color: #93c5fd;
+    }
+    .btn-blueprint {
+      display: inline-block;
+      background: #38bdf8;
+      color: #0b192c;
+      padding: 1rem 2rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-weight: 600;
+      text-decoration: none;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      border: none;
+    }
+    .btn-blueprint:hover {
+      background: #7dd3fc;
+    }
+  </style>
+</head>
+<body class="blueprint-grid">
+
+  <nav class="nav-strip">
+    <div>SYS.REF // FOUNDRY.KERNEL.v2</div>
+    <div style="display: flex; gap: 2rem;">
+      <a href="#kernel">Kernel</a>
+      <a href="#specs">Specifications</a>
+      <a href="https://github.com/mohamedOmar11111/growth-architect-foundry">GitHub Repository</a>
+    </div>
+  </nav>
+
+  <header class="hero-poster">
+    <div>
+      <h1>Multi-Agent Growth Kernel for Agencies</h1>
+      <p>31 deterministic commands. Multi-tenant isolation. Maker/checker safety architecture built for absolute operational control across Claude Code, Codex, and OpenCode.</p>
+      <div style="display: flex; gap: 1.5rem; align-items: center;">
+        <a href="https://github.com/mohamedOmar11111/growth-architect-foundry" class="btn-blueprint">Deploy Plugin</a>
+        <span style="font-family: 'IBM Plex Mono', monospace; font-size: 0.85rem; color: #60a5fa;">REV: 2026.12 // MIT</span>
+      </div>
+    </div>
+    <div class="blueprint-card">
+      <div style="font-family: 'IBM Plex Mono', monospace; color: #38bdf8; margin-bottom: 1rem; font-size: 0.85rem;">// ACTIVE COMMAND REGISTRY</div>
+      <div class="cmd-list">
+        <div class="cmd-item">/foundry:init</div>
+        <div class="cmd-item">/foundry:audit</div>
+        <div class="cmd-item">/foundry:diagnose</div>
+        <div class="cmd-item">/foundry:report</div>
+        <div class="cmd-item">/foundry:live</div>
+        <div class="cmd-item">/foundry:doctor</div>
+      </div>
+    </div>
+  </header>
+
+  <section id="specs" class="section-block">
+    <h2>Architectural Specifications</h2>
+    <div class="specs-grid">
+      <div class="spec-box">
+        <h3>01 // ISOLATED TENANTS</h3>
+        <p>Tenant data, log files, and signal registries live strictly within your local workspace under <code>02_Active_Clients/</code>, ensuring zero cross-contamination during updates.</p>
+      </div>
+      <div class="spec-box">
+        <h3>02 // MAKER / CHECKER</h3>
+        <p>Rigid dual-phase verification pipelines. Automated generation is audited and scored against strict qualitative metrics before final execution.</p>
+      </div>
+      <div class="spec-box">
+        <h3>03 // ARABIC-FIRST NLP</h3>
+        <p>Built-in semantic vector mapping bridging Modern Standard Arabic and regional colloquial intent for precision MENA marketing campaigns.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer-blueprint">
+    <div>GROWTH ARCHITECT HQ // SOVEREIGN EXECUTION ENGINE</div>
+    <div>COORDINATE: 25.2769° N, 55.2962° E</div>
+  </footer>
+
+</body>
+</html>
