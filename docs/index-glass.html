@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Growth Architect Foundry — Multi-Agent Growth Kernel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Cairo:wght@400;600;700;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #030712;
+      --card-bg: rgba(17, 24, 39, 0.7);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --accent-glow: rgba(56, 189, 248, 0.15);
+      --accent-cyan: #38bdf8;
+      --accent-indigo: #818cf8;
+    }
+
+    body {
+      font-family: 'Plus Jakarta+Sans', 'Cairo', sans-serif;
+      background-color: var(--bg-deep);
+      color: var(--text-main);
+      margin: 0;
+      padding: 0;
+      overflow-x: clip;
+      background-image: 
+        radial-gradient(circle at 10% 20%, rgba(56, 189, 248, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(129, 140, 248, 0.08) 0%, transparent 40%);
+      background-attachment: fixed;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 2rem;
+    }
+
+    /* Glass Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(3, 7, 18, 0.65);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--card-border);
+      padding: 1.25rem 0;
+    }
+
+    .nav-container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .logo {
+      font-weight: 800;
+      font-size: 1.35rem;
+      letter-spacing: -0.025em;
+      color: #ffffff;
+      text-decoration: none;
+      background: linear-gradient(135deg, #ffffff 0%, #9ca3af 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 2.5rem;
+      align-items: center;
+    }
+
+    .nav-links a {
+      text-decoration: none;
+      color: var(--text-muted);
+      font-weight: 500;
+      font-size: 0.95rem;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: #ffffff;
+    }
+
+    .lang-switch {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--card-border);
+      color: var(--text-main);
+      padding: 0.4rem 0.8rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-family: inherit;
+    }
+
+    /* Hero Section */
+    .hero-section {
+      padding: 7rem 0 5rem 0;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4rem;
+      align-items: center;
+    }
+
+    .hero-content h1 {
+      font-size: 3.5rem;
+      line-height: 1.1;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 1.5rem;
+      color: #ffffff;
+    }
+
+    .hero-content p {
+      font-size: 1.2rem;
+      color: var(--text-muted);
+      margin-bottom: 2.5rem;
+      line-height: 1.6;
+    }
+
+    .hero-actions {
+      display: flex;
+      gap: 1rem;
+    }
+
+    .button-primary {
+      background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+      color: #ffffff;
+      padding: 0.85rem 1.75rem;
+      border-radius: 12px;
+      text-decoration: none;
+      font-weight: 600;
+      box-shadow: 0 4px 20px rgba(2, 132, 199, 0.3);
+      transition: all 0.2s ease;
+    }
+
+    .button-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 25px rgba(2, 132, 199, 0.5);
+    }
+
+    .button-secondary {
+      background: rgba(255, 255, 255, 0.03);
+      color: #ffffff;
+      border: 1px solid var(--card-border);
+      padding: 0.85rem 1.75rem;
+      border-radius: 12px;
+      text-decoration: none;
+      font-weight: 600;
+      backdrop-filter: blur(10px);
+      transition: all 0.2s ease;
+    }
+
+    .button-secondary:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    /* Glass Terminal */
+    .glass-terminal {
+      background: rgba(13, 17, 23, 0.75);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 40px rgba(56, 189, 248, 0.05);
+    }
+
+    .terminal-header {
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      padding: 1rem 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .dot:nth-child(1) { background: #ef4444; }
+    .dot:nth-child(2) { background: #f59e0b; }
+    .dot:nth-child(3) { background: #10b981; }
+
+    .terminal-title {
+      margin-left: auto;
+      margin-right: auto;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .terminal-body {
+      padding: 1.75rem;
+      margin: 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.95rem;
+      line-height: 1.6;
+      color: #38bdf8;
+    }
+
+    /* Features Section */
+    .features-section {
+      padding: 6rem 0;
+    }
+
+    .features-section h2 {
+      font-size: 2.5rem;
+      text-align: center;
+      margin-bottom: 0.75rem;
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .section-lead {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 1.15rem;
+      margin-bottom: 4rem;
+    }
+
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 2rem;
+    }
+
+    .glass-card {
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--card-border);
+      padding: 3rem;
+      border-radius: 20px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .glass-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    .glass-card h3 {
+      font-size: 1.35rem;
+      margin-top: 0;
+      margin-bottom: 1rem;
+      color: #ffffff;
+    }
+
+    .glass-card p {
+      color: var(--text-muted);
+      margin: 0;
+      line-height: 1.6;
+    }
+
+    /* CTA Section */
+    .cta-section {
+      padding: 5rem 0 8rem 0;
+      text-align: center;
+    }
+
+    .glass-cta-box {
+      background: linear-gradient(135deg, rgba(17, 24, 39, 0.8) 0%, rgba(3, 7, 18, 0.9) 100%);
+      backdrop-filter: blur(24px);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      padding: 5rem 2rem;
+      border-radius: 24px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4), inset 0 0 50px rgba(56, 189, 248, 0.05);
+    }
+
+    .glass-cta-box h2 {
+      color: #ffffff;
+      font-size: 2.75rem;
+      margin-top: 0;
+      margin-bottom: 1rem;
+      font-weight: 800;
+    }
+
+    .glass-cta-box p {
+      color: var(--text-muted);
+      font-size: 1.25rem;
+      margin-bottom: 2.5rem;
+    }
+
+    /* Footer */
+    .site-footer {
+      background: rgba(3, 7, 18, 0.9);
+      border-top: 1px solid var(--card-border);
+      padding: 4rem 0;
+      color: var(--text-muted);
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 4rem;
+    }
+
+    .footer-col h4 {
+      color: #ffffff;
+      margin-bottom: 1.25rem;
+      font-size: 1rem;
+    }
+
+    .footer-col a {
+      display: block;
+      color: var(--text-muted);
+      text-decoration: none;
+      margin-bottom: 0.75rem;
+      transition: color 0.2s ease;
+    }
+
+    .footer-col a:hover {
+      color: #ffffff;
+    }
+
+    /* Arabic Localization Styles */
+    [dir="rtl"] {
+      font-family: 'Cairo', sans-serif;
+    }
+    [dir="rtl"] .hero-content h1,
+    [dir="rtl"] .hero-content p,
+    [dir="rtl"] .glass-card h3,
+    [dir="rtl"] .glass-card p,
+    [dir="rtl"] .glass-cta-box h2,
+    [dir="rtl"] .glass-cta-box p {
+      font-family: 'Cairo', sans-serif;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container nav-container">
+      <a href="#" class="logo" data-en="Foundry" data-ar="فاوندري">Foundry</a>
+      <nav class="nav-links">
+        <a href="#commands" data-en="Commands" data-ar="الأوامر">Commands</a>
+        <a href="#plugins" data-en="Plugins" data-ar="الإضافات">Plugins</a>
+        <a href="#kernel" data-en="Kernel" data-ar="النواة">Kernel</a>
+        <button class="lang-switch" id="langToggle">العربية</button>
+        <a href="https://github.com/mohamedOmar11111/growth-architect-foundry" class="button-primary" data-en="GitHub" data-ar="جيت هب">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero-section">
+      <div class="container hero-grid">
+        <div class="hero-content">
+          <h1 data-en="The Multi-Agent Growth Kernel for Agencies." data-ar="نواة النمو متعددة الوكلاء للوكالات.">The Multi-Agent Growth Kernel for Agencies.</h1>
+          <p data-en="31 deterministic commands, multi-tenant isolation, maker/checker safety, and Arabic-first output. Plug in a client, plug in your preferred AI tool, and ship." data-ar="31 أمراً حتمياً، عزل متعدد المستأجرين، أمان التحقق المزدوج، ومخرجات مصممة خصيصاً للغة العربية.">31 deterministic commands, multi-tenant isolation, maker/checker safety, and Arabic-first output. Plug in a client, plug in your preferred AI tool, and ship.</p>
+          <div class="hero-actions">
+            <a href="#commands" class="button-primary" data-en="Explore 31 Commands" data-ar="استكشف 31 أمراً">Explore 31 Commands</a>
+            <a href="https://github.com/mohamedOmar11111/growth-architect-foundry" class="button-secondary" data-en="View Repository" data-ar="عرض المستودع">View Repository</a>
+          </div>
+        </div>
+        <div class="glass-terminal">
+          <div class="terminal-header">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            <span class="terminal-title">foundry-terminal ~ zsh</span>
+          </div>
+          <pre class="terminal-body"><code>$ /plugin marketplace add mohamedOmar11111/growth-architect-foundry
+$ /plugin install foundry@growth-architect-foundry
+$ /foundry:init Acme_Store
+$ /foundry:audit Acme_Store --score 98</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="commands" class="features-section">
+      <div class="container">
+        <h2 data-en="Deterministic Execution Engine" data-ar="محرك التنفيذ الحتمي">Deterministic Execution Engine</h2>
+        <p class="section-lead" data-en="Not prompts pretending to be software. Built for absolute operational reliability." data-ar="ليست مجرد نصوص توجيهية تظاهر بأنها برمجيات. بنيت موثوقية تشغيلية مطلقة.">Not prompts pretending to be software. Built for absolute operational reliability.</p>
+        <div class="bento-grid">
+          <div class="glass-card">
+            <h3 data-en="31 Deterministic Commands" data-ar="31 أمراً حتمياً">31 Deterministic Commands</h3>
+            <p data-en="From deep account audits to live optimization loops, run production-grade workflows instantly across Claude Code, Codex, and OpenCode." data-ar="من عمليات تدقيق الحسابات العميق إلى حلقات التحسين المباشرة، قم بتشغيل سير العمل على مستوى الإنتاج فوراً.">From deep account audits to live optimization loops, run production-grade workflows instantly across Claude Code, Codex, and OpenCode.</p>
+          </div>
+          <div class="glass-card">
+            <h3 data-en="Multi-Tenant Isolation" data-ar="عزل متعدد المستأجرين">Multi-Tenant Isolation</h3>
+            <p data-en="Every tenant containerized securely in your workspace. Signals, tasks, and historical logs remain clean and isolated." data-ar="يتم عزل كل مستأجر بأمان داخل مساحة عملك. تبقى الإشارات والمهام والسجلات التاريخية نظيفة ومعزولة.">Every tenant containerized securely in your workspace. Signals, tasks, and historical logs remain clean and isolated.</p>
+          </div>
+          <div class="glass-card">
+            <h3 data-en="Maker/Checker Safety" data-ar="أمان صانع/فاحص">Maker/Checker Safety</h3>
+            <p data-en="Rigorous validation gates ensure zero destructive actions occur without explicit human authorization." data-ar="تضمن بوابات التحقق الصارمة عدم حدوث أي إجراءات مدمرة بدون تفويض بشري صريح.">Rigorous validation gates ensure zero destructive actions occur without explicit human authorization.</p>
+          </div>
+          <div class="glass-card">
+            <h3 data-en="Arabic-First Support" data-ar="دعم اللغة العربية أولاً">Arabic-First Support</h3>
+            <p data-en="Native bidirectional intent mapping and regional advertising optimization designed explicitly for the MENA market." data-ar="خرائط نوايا ثنائية الاتجاه وتحسين الإعلانات الإقليمية المصممة صراحةً لسوق الشرق الأوسط وشمال إفريقيا.">Native bidirectional intent mapping and regional advertising optimization designed explicitly for the MENA market.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="plugins" class="cta-section">
+      <div class="container">
+        <div class="glass-cta-box">
+          <h2 data-en="Ready to deploy the kernel?" data-ar="هل أنت مستعد لنشر النواة؟">Ready to deploy the kernel?</h2>
+          <p data-en="Install the official plugin package and initialize your agency's operating system in seconds." data-ar="قم بتثبيت حزمة الإضافة الرسمية وابدأ تشغيل نظام تشغيل وكالتك في ثوانٍ.">Install the official plugin package and initialize your agency's operating system in seconds.</p>
+          <div class="hero-actions" style="justify-content: center;">
+            <a href="https://github.com/mohamedOmar11111/growth-architect-foundry" class="button-primary" data-en="Get Started on GitHub" data-ar="ابدأ على جيت هب">Get Started on GitHub</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-col">
+        <span class="logo" data-en="Foundry" data-ar="فاوندري">Foundry</span>
+        <p data-en="The Growth Architect HQ Sovereign Execution Engine." data-ar="محرك التنفيذ السيادي لهندسة النمو.">The Growth Architect HQ Sovereign Execution Engine.</p>
+      </div>
+      <div class="footer-col">
+        <h4 data-en="Navigation" data-ar="التنقل">Navigation</h4>
+        <a href="#commands" data-en="Commands" data-ar="الأوامر">Commands</a>
+        <a href="#plugins" data-en="Plugins" data-ar="الإضافات">Plugins</a>
+        <a href="https://github.com/mohamedOmar11111/growth-architect-foundry" data-en="GitHub" data-ar="جيت هب">GitHub</a>
+      </div>
+      <div class="footer-col">
+        <h4 data-en="Legal" data-ar="قانوني">Legal</h4>
+        <a href="#" data-en="MIT License" data-ar="رخصة MIT">MIT License</a>
+        <a href="#" data-en="Security Policy" data-ar="سياسة الأمان">Security Policy</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const langToggle = document.getElementById('langToggle');
+    let currentLang = 'en';
+
+    langToggle.addEventListener('click', () => {
+      currentLang = currentLang === 'en' ? 'ar' : 'en';
+      document.documentElement.setAttribute('dir', currentLang === 'ar' ? 'rtl' : 'ltr');
+      document.documentElement.setAttribute('lang', currentLang);
+      langToggle.textContent = currentLang === 'en' ? 'العربية' : 'English';
+
+      document.querySelectorAll('[data-en]').forEach(el => {
+        el.textContent = el.getAttribute(`data-${currentLang}`);
+      });
+    });
+  </script>
+</body>
+</html>
